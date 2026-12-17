@@ -16,12 +16,16 @@ import { AppointmentsView } from './pages/AppointmentsView';
 import { PackagesView } from './pages/PackagesView';
 import { PaymentsView } from './pages/PaymentsView';
 import { ReportsView } from './pages/ReportsView';
+import { CrmStaffView } from './pages/CrmStaffView';
 import { PublicWebsite } from './public/PublicWebsite';
 import { CustomerPanel } from './customer/CustomerPanel';
 import { TherapistPanel } from './therapist/TherapistPanel';
-import { ConsultationRoomModal } from './components/consultation/ConsultationRoomModal';
+import { CrmPanel } from './crm/CrmPanel';
+import { getCustomerSessionSummary } from './utils/customerStats';
+import { generateMeetLink, getAppointmentMeetLink } from './utils/meet';
 import {
   INITIAL_APPOINTMENTS,
+  INITIAL_CRM_USERS,
   INITIAL_CUSTOMERS,
   INITIAL_PACKAGES,
   INITIAL_PAYOUTS,
@@ -41,6 +45,19 @@ export default function App() {
   const [loggedInTherapistId, setLoggedInTherapistId] = useState(
     () => window.sessionStorage.getItem('serenecare_therapist_id') || null
   );
+  const [isCrmAuth, setIsCrmAuth] = useState(
+    () => window.sessionStorage.getItem('serenecare_crm') === '1'
+  );
+  const [loggedInCrmUserId, setLoggedInCrmUserId] = useState(
+    () => window.sessionStorage.getItem('serenecare_crm_id') || null
+  );
+  const [crmUser, setCrmUser] = useState({
+    id: 'CRM-101',
+    name: 'Riya Kapoor',
+    email: 'crm@becalmio.in',
+    role: 'CRM Care Lead',
+  });
+  const [crmUsers, setCrmUsers] = useState(INITIAL_CRM_USERS);
   const [pendingBookingRedirect, setPendingBookingRedirect] = useState(null);
   const [customerBookingPrefill, setCustomerBookingPrefill] = useState(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
@@ -84,18 +101,6 @@ export default function App() {
       message: 'Your RCI registration & specialty certificates are active on your public profile.',
     },
   ]);
-  const [activeCallSession, setActiveCallSession] = useState(null);
-  const [callMessagesByApt, setCallMessagesByApt] = useState({
-    'APT-9081': [
-      {
-        id: 'MSG-INIT-1',
-        sender: 'Therapist',
-        senderName: 'Dr. Ananya Sharma',
-        time: '04:32 PM',
-        text: 'Welcome Vikramaditya! Let us begin with 2 minutes of box breathing.',
-      },
-    ],
-  });
   const [toast, setToast] = useState(null);
 
   const loggedInCustomer =
@@ -115,6 +120,7 @@ export default function App() {
     const record = {
       ...newTherapist,
       id,
+      password: newTherapist.password || 'Therapist@2026',
       status: 'approved',
       rating: 5.0,
       reviewsCount: 0,
@@ -191,6 +197,7 @@ export default function App() {
     const record = {
       ...newCustomer,
       id,
+      password: newCustomer.password || 'Client@2026',
       registrationVerified: newCustomer.status === 'Active',
       joinedDate: new Date().toISOString().slice(0, 10),
       activePackage: 'No Active Package',
@@ -279,6 +286,127 @@ export default function App() {
     showToast(`${pkg.name} assigned to ${customer.name} & payment logged`);
   };
 
+  const handleAdjustCustomerCredits = (
+    customerId,
+    { type, sessions, reason }
+  ) => {
+    const customer = customers.find((c) => c.id === customerId);
+    const amount = Math.max(0, Math.floor(Number(sessions) || 0));
+    if (!customer || amount <= 0) return;
+
+    const { remainingCredits: previousRemaining } = getCustomerSessionSummary(
+      customer,
+      appointments
+    );
+    const isCredit = type === 'credit';
+    const actualChange = isCredit ? amount : Math.min(amount, previousRemaining);
+
+    if (!isCredit && actualChange <= 0) {
+      showToast(
+        `${customer.name} has 0 remaining credits to debit`,
+        'warning'
+      );
+      return;
+    }
+
+    const today = new Date().toISOString().slice(0, 10);
+    const expiry90 = new Date(Date.now() + 90 * 86400000)
+      .toISOString()
+      .slice(0, 10);
+    const nextRemaining = isCredit
+      ? previousRemaining + actualChange
+      : Math.max(0, previousRemaining - actualChange);
+
+    let updatedPackages = [...(customer.purchasedPackages || [])];
+    let updatedActivePackageName = customer.activePackage;
+
+    if (isCredit) {
+      let appliedToActive = false;
+      updatedPackages = updatedPackages.map((pkg) => {
+        if (!appliedToActive && pkg.status === 'Active') {
+          appliedToActive = true;
+          return {
+            ...pkg,
+            totalSessions: pkg.totalSessions + actualChange,
+          };
+        }
+        return pkg;
+      });
+      if (!appliedToActive) {
+        const creditPkg = {
+          id: `CRD-${Date.now().toString().slice(-4)}`,
+          packageName: `Admin Extra Credit (${actualChange} ${
+            actualChange === 1 ? 'Session' : 'Sessions'
+          })`,
+          purchaseDate: today,
+          expiryDate: expiry90,
+          totalSessions: actualChange,
+          usedSessions: 0,
+          amountPaid: 0,
+          status: 'Active',
+        };
+        updatedPackages = [creditPkg, ...updatedPackages];
+        if (
+          !updatedActivePackageName ||
+          updatedActivePackageName === 'No Active Package' ||
+          updatedActivePackageName === 'Pay-As-You-Go'
+        ) {
+          updatedActivePackageName = creditPkg.packageName;
+        }
+      }
+    } else {
+      let toDeduct = actualChange;
+      updatedPackages = updatedPackages.map((pkg) => {
+        if (toDeduct <= 0 || pkg.status !== 'Active') return pkg;
+        const pkgRemaining = Math.max(0, pkg.totalSessions - pkg.usedSessions);
+        if (pkgRemaining <= 0) return pkg;
+        const take = Math.min(toDeduct, pkgRemaining);
+        toDeduct -= take;
+        const nextTotal = Math.max(pkg.usedSessions, pkg.totalSessions - take);
+        return {
+          ...pkg,
+          totalSessions: nextTotal,
+          status: nextTotal <= pkg.usedSessions ? 'Completed' : 'Active',
+        };
+      });
+    }
+
+    const adjRecord = {
+      id: `ADJ-${Date.now().toString().slice(-5)}`,
+      type: isCredit ? 'Credit' : 'Debit',
+      sessions: actualChange,
+      reason:
+        reason?.trim() ||
+        (isCredit
+          ? 'Admin extra session credit'
+          : 'Admin manual session debit'),
+      date: today,
+      previousBalance: previousRemaining,
+      newBalance: nextRemaining,
+    };
+
+    setCustomers((prev) =>
+      prev.map((c) =>
+        c.id === customerId
+          ? {
+              ...c,
+              activePackage: updatedActivePackageName,
+              creditsRemaining: nextRemaining,
+              purchasedPackages: updatedPackages,
+              creditAdjustments: [adjRecord, ...(c.creditAdjustments || [])],
+            }
+          : c
+      )
+    );
+
+    showToast(
+      isCredit
+        ? `+${actualChange} session(s) credited to ${customer.name} (Balance: ${nextRemaining})`
+        : `-${actualChange} session(s) debited from ${customer.name} (Balance: ${nextRemaining})`,
+      isCredit ? 'success' : 'warning'
+    );
+  };
+
   // Payment & Payout handlers
   const handleAddTransaction = (txnData) => {
     const today = new Date().toISOString().slice(0, 10);
@@ -314,13 +442,33 @@ export default function App() {
   // Appointment & Calendar handlers
   const handleCreateAppointment = (aptData) => {
     const id = `APT-${9089 + appointments.length}`;
+    const meetLink = aptData.meetLink || generateMeetLink(id);
     const record = {
       ...aptData,
       id,
+      meetLink,
       status: 'Upcoming',
     };
     setAppointments((prev) => [record, ...prev]);
-    showToast(`Appointment ${id} booked for ${record.customerName}`);
+    setCustomerNotifications((prev) => [
+      {
+        id: `CN-${Date.now()}`,
+        title: 'Appointment Booked • Google Meet Link Sent',
+        time: 'Just now',
+        message: `${id} with ${record.therapistName} on ${record.date} at ${record.time}. Google Meet: ${meetLink}`,
+      },
+      ...prev,
+    ]);
+    setTherapistNotifications((prev) => [
+      {
+        id: `TN-${Date.now()}`,
+        title: 'New Appointment • Google Meet Link Ready',
+        time: 'Just now',
+        message: `${record.customerName} (${id}) scheduled on ${record.date} at ${record.time}. Google Meet: ${meetLink}`,
+      },
+      ...prev,
+    ]);
+    showToast(`Appointment ${id} booked & Google Meet link sent to Client and Therapist`);
   };
 
   const handleRescheduleAppointment = (id, updates) => {
@@ -333,9 +481,44 @@ export default function App() {
   };
 
   const handleUpdateAppointmentStatus = (id, status, extra = {}) => {
+    const existing = appointments.find((a) => a.id === id);
     setAppointments((prev) =>
       prev.map((a) => (a.id === id ? { ...a, status, ...extra } : a))
     );
+
+    if (existing && existing.status !== 'Completed' && status === 'Completed') {
+      const today = new Date().toISOString().slice(0, 10);
+      setCustomers((prev) =>
+        prev.map((c) => {
+          if (c.id !== existing.customerId) return c;
+          let creditDeducted = false;
+          const updatedPackages = (c.purchasedPackages || []).map((pkg) => {
+            if (
+              !creditDeducted &&
+              pkg.status === 'Active' &&
+              pkg.usedSessions < pkg.totalSessions
+            ) {
+              creditDeducted = true;
+              const nextUsed = pkg.usedSessions + 1;
+              return {
+                ...pkg,
+                usedSessions: nextUsed,
+                status: nextUsed >= pkg.totalSessions ? 'Completed' : 'Active',
+              };
+            }
+            return pkg;
+          });
+          return {
+            ...c,
+            totalSessions: (c.totalSessions || 0) + 1,
+            creditsRemaining: Math.max(0, (c.creditsRemaining || 0) - 1),
+            lastSessionDate: today,
+            purchasedPackages: updatedPackages,
+          };
+        })
+      );
+    }
+
     showToast(`Appointment ${id} marked as ${status}`);
   };
 
@@ -424,6 +607,7 @@ export default function App() {
       id,
       name: signupData.name.trim(),
       email: signupData.email.trim(),
+      password: signupData.password || 'Client@2026',
       phone: signupData.phone || '+91 98000 00000',
       avatarUrl: signupData.avatarUrl || '',
       age: 28,
@@ -567,6 +751,7 @@ export default function App() {
     }
     const today = new Date().toISOString().slice(0, 10);
     const aptId = `APT-${9089 + appointments.length}`;
+    const meetLink = generateMeetLink(aptId);
     const newApt = {
       id: aptId,
       customerId: loggedInCustomer.id,
@@ -577,6 +762,7 @@ export default function App() {
       time: booking.time,
       mode: booking.mode,
       status: 'Upcoming',
+      meetLink,
       packageUsed: booking.packageUsed,
       amount: booking.amount || 1599,
       topic: booking.topic,
@@ -634,10 +820,14 @@ export default function App() {
     }
 
     pushCustomerNotification(
-      'Appointment Confirmed',
-      `${aptId} with ${booking.therapistName} on ${booking.date} at ${booking.time} (${booking.mode}).`
+      'Booking Confirmed • Google Meet Link Sent',
+      `${aptId} with ${booking.therapistName} on ${booking.date} at ${booking.time}. Join via Google Meet: ${meetLink}`
     );
-    showToast(`Booking ${aptId} confirmed!`);
+    pushTherapistNotification(
+      'New Client Session • Google Meet Link Sent',
+      `${loggedInCustomer.name} booked ${aptId} on ${booking.date} at ${booking.time}. Google Meet: ${meetLink}`
+    );
+    showToast(`Booking ${aptId} confirmed & Google Meet link shared with Client & Therapist!`);
     return newApt;
   };
 
@@ -647,6 +837,205 @@ export default function App() {
     setIsAdminAuth(true);
     navigate('/admin/dashboard');
     showToast(`Signed in as ${adminUser.name} (${adminUser.role})`);
+  };
+
+  const handleAddCrmUser = (staffData) => {
+    const today = new Date().toISOString().slice(0, 10);
+    const id = `CRM-${101 + crmUsers.length + Math.floor(Math.random() * 10)}`;
+    const record = {
+      ...staffData,
+      id,
+      createdAt: today,
+      lastLogin: 'Not logged in yet',
+    };
+    setCrmUsers((prev) => [record, ...prev]);
+    showToast(`CRM Staff "${record.name}" created (${record.email})`);
+  };
+
+  const handleUpdateCrmUser = (id, updates) => {
+    setCrmUsers((prev) =>
+      prev.map((u) => (u.id === id ? { ...u, ...updates } : u))
+    );
+    showToast('CRM staff account updated');
+  };
+
+  const handleDeleteCrmUser = (id) => {
+    const target = crmUsers.find((u) => u.id === id);
+    setCrmUsers((prev) => prev.filter((u) => u.id !== id));
+    if (loggedInCrmUserId === id) {
+      window.sessionStorage.removeItem('serenecare_crm');
+      window.sessionStorage.removeItem('serenecare_crm_id');
+      setIsCrmAuth(false);
+      setLoggedInCrmUserId(null);
+    }
+    showToast(`CRM staff "${target?.name || id}" removed`, 'warning');
+  };
+
+  const handleCrmLogin = (user) => {
+    setPendingBookingRedirect(null);
+    window.sessionStorage.setItem('serenecare_crm', '1');
+    setIsCrmAuth(true);
+    if (user?.id) {
+      window.sessionStorage.setItem('serenecare_crm_id', user.id);
+      setLoggedInCrmUserId(user.id);
+      setCrmUsers((prev) =>
+        prev.map((u) =>
+          u.id === user.id ? { ...u, lastLogin: 'Just now' } : u
+        )
+      );
+      setCrmUser(user);
+    } else if (user) {
+      setCrmUser(user);
+    }
+    navigate('/crm/clients');
+    showToast(`Signed in to BeCalmio CRM Portal (${user?.name || 'Care Desk'})`);
+  };
+
+  const handleCrmBookAppointment = (booking) => {
+    const conflict = appointments.some(
+      (a) =>
+        a.therapistId === booking.therapistId &&
+        a.date === booking.date &&
+        a.time === booking.time &&
+        a.status !== 'Cancelled'
+    );
+    if (conflict) {
+      showToast(
+        `${booking.time} on ${booking.date} is already booked. Please choose another slot.`,
+        'warning'
+      );
+      return null;
+    }
+
+    const today = new Date().toISOString().slice(0, 10);
+    const aptId = `APT-${9089 + appointments.length}`;
+    const meetLink = generateMeetLink(aptId);
+    const newApt = {
+      id: aptId,
+      customerId: booking.customerId,
+      customerName: booking.customerName,
+      therapistId: booking.therapistId,
+      therapistName: booking.therapistName,
+      date: booking.date,
+      time: booking.time,
+      mode: booking.mode,
+      status: 'Upcoming',
+      meetLink,
+      packageUsed: booking.packageUsed,
+      amount: booking.amount || 0,
+      topic: booking.topic,
+    };
+
+    setAppointments((prev) => [newApt, ...prev]);
+
+    setCustomers((prev) =>
+      prev.map((c) => {
+        if (c.id !== booking.customerId) return c;
+        let updatedPackages = c.purchasedPackages || [];
+        let nextCredits = c.creditsRemaining;
+        if (booking.deductCredit && booking.purchasedPackageId) {
+          updatedPackages = updatedPackages.map((pp) => {
+            if (pp.id !== booking.purchasedPackageId) return pp;
+            const nextUsed = pp.usedSessions + 1;
+            return {
+              ...pp,
+              usedSessions: nextUsed,
+              status: nextUsed >= pp.totalSessions ? 'Completed' : 'Active',
+            };
+          });
+          nextCredits = Math.max(0, c.creditsRemaining - 1);
+        }
+        return {
+          ...c,
+          creditsRemaining: nextCredits,
+          nextSessionDate: `${booking.date} ${booking.time}`,
+          totalSpent: c.totalSpent + (booking.amount || 0),
+          purchasedPackages: updatedPackages,
+        };
+      })
+    );
+
+    if (!booking.deductCredit && booking.amount > 0) {
+      setTransactions((prev) => [
+        {
+          id: `TXN-${77413 + prev.length}`,
+          invoiceNo: `INV-2026-${1211 + prev.length}`,
+          customerId: booking.customerId,
+          customerName: booking.customerName,
+          therapistId: booking.therapistId,
+          therapistName: booking.therapistName,
+          item: `CRM Desk ${booking.mode} Session`,
+          amount: booking.amount,
+          platformFee: Math.round(booking.amount * 0.15),
+          gateway: 'CRM Assisted Payment',
+          paymentRef: `pay_CRM${Date.now().toString().slice(-6)}`,
+          status: 'Paid',
+          date: `${today} Just now`,
+          notes: `Booked via CRM Portal (${aptId})`,
+        },
+        ...prev,
+      ]);
+    }
+
+    pushCustomerNotification(
+      'Appointment Booked via CRM • Google Meet Link',
+      `${aptId} with ${booking.therapistName} on ${booking.date} at ${booking.time}. Join Google Meet: ${meetLink}`
+    );
+    pushTherapistNotification(
+      'New CRM Appointment • Google Meet Link',
+      `${booking.customerName} (${aptId}) booked on ${booking.date} at ${booking.time}. Join Google Meet: ${meetLink}`
+    );
+    showToast(
+      `Appointment ${aptId} scheduled & Google Meet link sent to Client & Therapist`
+    );
+    return newApt;
+  };
+
+  const handleCrmCancelAppointment = (
+    customerId,
+    aptId,
+    { reason, restoreCredit }
+  ) => {
+    setAppointments((prev) =>
+      prev.map((a) =>
+        a.id === aptId
+          ? {
+              ...a,
+              status: 'Cancelled',
+              cancellationReason: reason,
+              creditRestored: Boolean(restoreCredit),
+            }
+          : a
+      )
+    );
+
+    if (restoreCredit) {
+      setCustomers((prev) =>
+        prev.map((c) => {
+          if (c.id !== customerId) return c;
+          let restored = false;
+          const updatedPkgs = (c.purchasedPackages || []).map((pp) => {
+            if (!restored && pp.usedSessions > 0) {
+              restored = true;
+              return {
+                ...pp,
+                usedSessions: pp.usedSessions - 1,
+                status: 'Active',
+              };
+            }
+            return pp;
+          });
+          return {
+            ...c,
+            creditsRemaining: (c.creditsRemaining || 0) + 1,
+            purchasedPackages: updatedPkgs,
+          };
+        })
+      );
+      showToast(`Appointment ${aptId} cancelled — +1 session credit restored`);
+    } else {
+      showToast(`Appointment ${aptId} cancelled via CRM`, 'warning');
+    }
   };
 
   const pushTherapistNotification = (title, message) => {
@@ -756,78 +1145,28 @@ export default function App() {
     showToast('Document removed from client record', 'warning');
   };
 
-  // Online Audio/Video Consultation Handlers
+  // Google Meet Consultation Launch Handler
   const formatNowTimeLabel = () =>
     new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-  const handleOpenConsultationRoom = (apt, viewerRole) => {
+  const handleJoinGoogleMeet = (apt, viewerRole) => {
     if (!apt) return;
+    const meetLink = getAppointmentMeetLink(apt);
     if (
       viewerRole === 'therapist' &&
       (apt.status === 'Upcoming' || apt.status === 'Rescheduled')
     ) {
       const startedAt = apt.startedAt || formatNowTimeLabel();
       handleUpdateAppointmentStatus(apt.id, 'Live Now', {
-        roomId: apt.roomId || `SC-ROOM-${apt.id}`,
-        providerId: apt.providerId || 'daily',
+        meetLink,
         startedAt,
       });
       pushCustomerNotification(
-        'Live Consultation Started',
-        `${apt.therapistName} initiated your ${apt.mode} room (${apt.id}). Join from your dashboard!`
+        'Therapist Joined Google Meet',
+        `${apt.therapistName} is live on Google Meet for ${apt.id}: ${meetLink}`
       );
     }
-    setActiveCallSession({ appointmentId: apt.id, viewerRole });
-  };
-
-  const handleStartLiveFromRoom = (appointmentId) => {
-    const apt = appointments.find((a) => a.id === appointmentId);
-    if (!apt) return;
-    const startedAt = apt.startedAt || formatNowTimeLabel();
-    handleUpdateAppointmentStatus(appointmentId, 'Live Now', {
-      roomId: apt.roomId || `SC-ROOM-${apt.id}`,
-      providerId: apt.providerId || 'daily',
-      startedAt,
-    });
-    pushCustomerNotification(
-      'Live Consultation Started',
-      `${apt.therapistName} started your ${apt.mode} consultation (${apt.id}).`
-    );
-  };
-
-  const handleCompleteFromRoom = (
-    appointmentId,
-    { durationSecs = 60, quickNote = '' } = {}
-  ) => {
-    const endedAt = formatNowTimeLabel();
-    const actualDurationMins = Math.max(1, Math.round(durationSecs / 60));
-    handleUpdateAppointmentStatus(appointmentId, 'Completed', {
-      endedAt,
-      actualDurationMins,
-      ...(quickNote ? { callNote: quickNote } : {}),
-    });
-    const apt = appointments.find((a) => a.id === appointmentId);
-    if (apt) {
-      pushCustomerNotification(
-        'Consultation Completed',
-        `Session ${apt.id} completed at ${endedAt} (${actualDurationMins} min tracked).`
-      );
-    }
-    setActiveCallSession(null);
-  };
-
-  const handleChangeCallProvider = (appointmentId, providerId) => {
-    setAppointments((prev) =>
-      prev.map((a) => (a.id === appointmentId ? { ...a, providerId } : a))
-    );
-    showToast(`Switched consultation room SDK to ${providerId.toUpperCase()}`);
-  };
-
-  const handleSendCallMessage = (appointmentId, msgObj) => {
-    setCallMessagesByApt((prev) => ({
-      ...prev,
-      [appointmentId]: [...(prev[appointmentId] || []), msgObj],
-    }));
+    showToast(`Launching Google Meet for ${apt.id}`);
   };
 
   const publicPageElement = (
@@ -836,6 +1175,7 @@ export default function App() {
       packages={packages}
       appointments={appointments}
       customers={customers}
+      crmUsers={crmUsers}
       loggedInCustomer={loggedInCustomer}
       loggedInTherapist={loggedInTherapist}
       onCustomerLogin={handleCustomerLogin}
@@ -854,6 +1194,7 @@ export default function App() {
         showToast('Logged out of therapist account');
       }}
       onAdminLogin={handleAdminLogin}
+      onCrmLogin={handleCrmLogin}
       onRequireLoginForBooking={(prefill) => {
         setPendingBookingRedirect(buildBookingIntent(prefill));
         showToast('Please sign in first to book from your Client Panel', 'info');
@@ -878,6 +1219,7 @@ export default function App() {
     'dashboard',
     'therapists',
     'customers',
+    'crm-staff',
     'appointments',
     'packages',
     'payments',
@@ -966,6 +1308,19 @@ export default function App() {
                 onAddCustomer={handleAddCustomer}
                 onUpdateCustomer={handleUpdateCustomer}
                 onAssignPackageToCustomer={handleAssignPackageToCustomer}
+                onAdjustCustomerCredits={handleAdjustCustomerCredits}
+                onNotify={showToast}
+              />
+            )}
+
+            {activeTab === 'crm-staff' && (
+              <CrmStaffView
+                crmUsers={crmUsers}
+                globalSearch={globalSearch}
+                onAddCrmUser={handleAddCrmUser}
+                onUpdateCrmUser={handleUpdateCrmUser}
+                onDeleteCrmUser={handleDeleteCrmUser}
+                onNotify={showToast}
               />
             )}
 
@@ -979,6 +1334,7 @@ export default function App() {
                 onCreateAppointment={handleCreateAppointment}
                 onRescheduleAppointment={handleRescheduleAppointment}
                 onUpdateAppointmentStatus={handleUpdateAppointmentStatus}
+                onNotify={showToast}
               />
             )}
 
@@ -1124,7 +1480,7 @@ export default function App() {
       }}
       onCancelAppointment={handleCustomerCancelWithPolicy}
       onJoinConsultation={(apt) =>
-        handleOpenConsultationRoom(apt, 'customer')
+        handleJoinGoogleMeet(apt, 'customer')
       }
       onUpdateProfile={(updates) => {
         handleUpdateCustomer(loggedInCustomer.id, updates);
@@ -1185,10 +1541,12 @@ export default function App() {
       }}
       onUpdateAppointmentStatus={(id, status, extra = {}) => {
         handleUpdateAppointmentStatus(id, status, extra);
+        const targetApt = appointments.find((a) => a.id === id);
         if (status === 'Upcoming') {
+          const gmeet = targetApt ? getAppointmentMeetLink(targetApt) : '';
           pushCustomerNotification(
-            'Appointment Accepted',
-            `${loggedInTherapist.name} accepted your appointment request (${id}).`
+            'Appointment Accepted • Google Meet Link Ready',
+            `${loggedInTherapist.name} accepted ${id}. Join via Google Meet: ${gmeet}`
           );
         } else if (status === 'Completed') {
           pushCustomerNotification(
@@ -1210,7 +1568,7 @@ export default function App() {
         );
       }}
       onJoinConsultation={(apt) =>
-        handleOpenConsultationRoom(apt, 'therapist')
+        handleJoinGoogleMeet(apt, 'therapist')
       }
       onAddConsultationRecord={handleAddConsultationRecord}
       onUploadCustomerDocument={handleUploadCustomerDocument}
@@ -1225,6 +1583,54 @@ export default function App() {
       onNotify={showToast}
     />
   );
+
+  const crmSlug = location.pathname.replace(/^\/crm\/?/, '');
+  const activeCrmTab = crmSlug.toLowerCase().startsWith('roster')
+    ? 'roster'
+    : 'clients';
+  const crmClientId = crmSlug.toLowerCase().startsWith('clients/')
+    ? crmSlug.slice('clients/'.length).split('/')[0] || null
+    : null;
+
+  const activeCrmUser =
+    crmUsers.find((u) => u.id === loggedInCrmUserId) || crmUser;
+
+  const crmShellElement =
+    !isCrmAuth || activeCrmUser?.status === 'Suspended' ? (
+      <Navigate to="/crm-login" replace />
+    ) : (
+      <CrmPanel
+        activeTab={activeCrmTab}
+        selectedClientId={crmClientId}
+        onSelectClient={(clientId) =>
+          navigate(clientId ? `/crm/clients/${clientId}` : '/crm/clients')
+        }
+        onNavigateTab={(tab) => navigate(`/crm/${tab}`)}
+        crmUser={activeCrmUser}
+        customers={customers}
+        therapists={therapists}
+        appointments={appointments}
+        transactions={transactions}
+        onBookAppointment={handleCrmBookAppointment}
+        onRescheduleAppointment={handleRescheduleAppointment}
+        onCancelAppointment={handleCrmCancelAppointment}
+        onUpdateCustomer={handleUpdateCustomer}
+        onAdjustCustomerCredits={handleAdjustCustomerCredits}
+        onJoinConsultation={(apt) =>
+          handleJoinGoogleMeet(apt, 'therapist')
+        }
+        onNotify={showToast}
+        onSwitchToPublic={() => navigate('/home')}
+        onLogout={() => {
+          window.sessionStorage.removeItem('serenecare_crm');
+          window.sessionStorage.removeItem('serenecare_crm_id');
+          setIsCrmAuth(false);
+          setLoggedInCrmUserId(null);
+          navigate('/home');
+          showToast('Logged out of BeCalmio CRM Portal');
+        }}
+      />
+    );
 
   return (
     <>
@@ -1241,6 +1647,14 @@ export default function App() {
         <Route path="/cancellation" element={publicPageElement} />
         <Route path="/login" element={publicPageElement} />
         <Route path="/signup" element={publicPageElement} />
+        <Route path="/crm-login" element={publicPageElement} />
+
+        <Route
+          path="/crm"
+          element={<Navigate to="/crm/clients" replace />}
+        />
+        <Route path="/crm/clients/:clientId" element={crmShellElement} />
+        <Route path="/crm/:tab" element={crmShellElement} />
 
         <Route
           path="/customer"
@@ -1262,38 +1676,6 @@ export default function App() {
 
         <Route path="*" element={<Navigate to="/home" replace />} />
       </Routes>
-
-      {(() => {
-        const callApt = activeCallSession
-          ? appointments.find((a) => a.id === activeCallSession.appointmentId) ||
-            null
-          : null;
-        const callTherapist = callApt
-          ? therapists.find((t) => t.id === callApt.therapistId) || null
-          : null;
-        const callCustomer = callApt
-          ? customers.find((c) => c.id === callApt.customerId) || null
-          : null;
-        return (
-          <ConsultationRoomModal
-            key={`call-${activeCallSession?.appointmentId || 'none'}-${
-              activeCallSession?.viewerRole || 'customer'
-            }-${Boolean(callApt)}`}
-            open={Boolean(callApt)}
-            appointment={callApt}
-            therapist={callTherapist}
-            customer={callCustomer}
-            viewerRole={activeCallSession?.viewerRole || 'customer'}
-            messages={callApt ? callMessagesByApt[callApt.id] || [] : []}
-            onSendMessage={handleSendCallMessage}
-            onStartLive={handleStartLiveFromRoom}
-            onCompleteSession={handleCompleteFromRoom}
-            onChangeProvider={handleChangeCallProvider}
-            onClose={() => setActiveCallSession(null)}
-            onNotify={showToast}
-          />
-        );
-      })()}
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />
     </>

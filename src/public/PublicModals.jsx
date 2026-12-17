@@ -31,19 +31,29 @@ export function AuthModal({
   bookingPrompt = false,
   customers,
   therapists = [],
+  crmUsers = [],
   onCustomerLogin,
   onCustomerSignup,
   onAdminLogin,
   onTherapistLogin,
+  onCrmLogin,
 }) {
   const [mode, setMode] = useState(initialMode === 'signup' ? 'signup' : 'login');
 
   // Unified Login
   const [email, setEmail] = useState(
-    initialMode === 'admin' ? 'admin@serenecare.in' : 'aarav.mehta@gmail.com'
+    initialMode === 'admin'
+      ? 'admin@serenecare.in'
+      : initialMode === 'crm'
+      ? 'crm@becalmio.in'
+      : 'aarav.mehta@gmail.com'
   );
   const [password, setPassword] = useState(
-    initialMode === 'admin' ? 'Admin@2026' : 'Client@2026'
+    initialMode === 'admin'
+      ? 'Admin@2026'
+      : initialMode === 'crm'
+      ? 'Crm@2026'
+      : 'Client@2026'
   );
 
   // Customer Sign Up
@@ -78,11 +88,57 @@ export function AuthModal({
       return;
     }
 
+    // 2. CRM Staff Account (Matches Admin-created CRM users with password verification)
+    const matchedCrmUser = crmUsers.find(
+      (u) => u.email.toLowerCase() === cleanEmail
+    );
+    if (matchedCrmUser) {
+      if (password !== matchedCrmUser.password) {
+        setErrorMsg(
+          'Incorrect password for this CRM staff account. Check Admin Panel → CRM Staff.'
+        );
+        return;
+      }
+      if (matchedCrmUser.status !== 'Active') {
+        setErrorMsg(
+          'This CRM staff account is suspended. Please contact Super Admin.'
+        );
+        return;
+      }
+      onCrmLogin?.(matchedCrmUser);
+      return;
+    }
+
+    if (
+      cleanEmail === 'crm@becalmio.in' ||
+      cleanEmail === 'crm@serenecare.in' ||
+      cleanEmail.startsWith('crm@')
+    ) {
+      onCrmLogin?.({
+        id: 'CRM-101',
+        name: 'Riya Kapoor',
+        email: cleanEmail,
+        role: 'CRM Care Desk',
+      });
+      return;
+    }
+
     // 2. Therapist Account
     const matchedTherapist = therapists.find(
       (t) => t.email.toLowerCase() === cleanEmail
     );
     if (matchedTherapist) {
+      const expectedPassword = matchedTherapist.password || 'Therapist@2026';
+      if (password !== expectedPassword) {
+        setErrorMsg('Incorrect password for this therapist account.');
+        return;
+      }
+      if (matchedTherapist.status === 'rejected') {
+        setErrorMsg(
+          'This therapist account is deactivated. Please contact Super Admin.'
+        );
+        return;
+      }
       if (onTherapistLogin) {
         onTherapistLogin(matchedTherapist);
       }
@@ -94,6 +150,17 @@ export function AuthModal({
       (c) => c.email.toLowerCase() === cleanEmail
     );
     if (matchedCustomer) {
+      const expectedPassword = matchedCustomer.password || 'Client@2026';
+      if (password !== expectedPassword) {
+        setErrorMsg('Incorrect password for this client account.');
+        return;
+      }
+      if (matchedCustomer.status === 'Suspended') {
+        setErrorMsg(
+          'This client account is suspended. Please contact support.'
+        );
+        return;
+      }
       onCustomerLogin(matchedCustomer);
       return;
     }
@@ -114,8 +181,8 @@ export function AuthModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Welcome to SereneCare"
-      subtitle="One unified sign-in for Clients, Therapists & Administrators"
+      title="Welcome to BeCalmio"
+      subtitle="Unified sign-in for Clients, CRM Portal, Therapists & Admin"
       maxWidth="max-w-md"
     >
       <div className="space-y-5">
@@ -237,6 +304,17 @@ export function AuthModal({
                   className="px-2.5 py-1 rounded-lg bg-[#F0EEFA] hover:bg-[#E2DEF5] text-[11px] font-semibold text-[#4F428C] cursor-pointer"
                 >
                   Therapist Demo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmail('crm@becalmio.in');
+                    setPassword('Crm@2026');
+                    setErrorMsg('');
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-[#E6F4F1] hover:bg-[#D0EAE4] text-[11px] font-semibold text-[#0D5F59] border border-[#BDE0D9] cursor-pointer"
+                >
+                  CRM Demo
                 </button>
               </div>
             </div>

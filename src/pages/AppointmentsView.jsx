@@ -21,6 +21,7 @@ import {
 } from '../components/common/UI';
 import { formatINR } from '../utils/format';
 import { getTherapistSlotsForDate } from '../utils/schedule';
+import { GoogleMeetActions } from '../components/common/GoogleMeetLink';
 
 const MODE_ICON = {
   Video: Video,
@@ -37,6 +38,7 @@ export function AppointmentsView({
   onCreateAppointment,
   onRescheduleAppointment,
   onUpdateAppointmentStatus,
+  onNotify,
 }) {
   const [subTab, setSubTab] = useState('all'); // 'all' | 'calendar' | 'customerHistory' | 'monitor'
   const [statusFilter, setStatusFilter] = useState('All');
@@ -430,10 +432,22 @@ export function AppointmentsView({
                               <ModeIcon className="w-3.5 h-3.5" /> {apt.mode}{' '}
                               Consultation
                             </span>
+                            {['Upcoming', 'Rescheduled', 'Live Now', 'Requested'].includes(
+                              apt.status
+                            ) && (
+                              <div className="mt-1.5">
+                                <GoogleMeetActions
+                                  appointment={apt}
+                                  label="Google Meet"
+                                  variant="soft"
+                                  compact
+                                  onCopied={(msg) => onNotify?.(msg)}
+                                />
+                              </div>
+                            )}
                             {apt.startedAt && (
-                              <p className="text-[10px] text-[#5E7471] mt-0.5">
-                                {apt.roomId || `SC-ROOM-${apt.id}`} • Start:{' '}
-                                {apt.startedAt}
+                              <p className="text-[10px] text-[#5E7471] mt-1">
+                                Meet Started: {apt.startedAt}
                                 {apt.endedAt ? ` • End: ${apt.endedAt}` : ''}
                                 {apt.actualDurationMins
                                   ? ` (${apt.actualDurationMins}m)`

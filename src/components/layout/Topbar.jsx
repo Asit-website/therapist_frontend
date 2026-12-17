@@ -15,6 +15,10 @@ const TAB_TITLES = {
     title: 'Customer Directory & CRM',
     subtitle: 'Track registered clients, active therapy packages & consultation history',
   },
+  'crm-staff': {
+    title: 'CRM Portal Staff & Access',
+    subtitle: 'Create CRM coordinator accounts, set login passwords & manage portal access',
+  },
   appointments: {
     title: 'Appointments & Consultations',
     subtitle: 'Monitor live, upcoming, completed & cancelled audio/video/chat sessions',

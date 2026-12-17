@@ -384,6 +384,7 @@ export function TherapistPanel({
                   onNavigateTab('clients');
                 }}
                 onJoinConsultation={onJoinConsultation}
+                onNotify={onNotify}
                 onUpdateAvailabilityStatus={(status) => {
                   onUpdateProfile({ availabilityStatus: status });
                   onNotify(`Availability status changed to ${status}`);

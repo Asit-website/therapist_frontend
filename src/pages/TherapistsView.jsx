@@ -22,6 +22,7 @@ import {
   ConfirmDialog,
   Drawer,
   Modal,
+  PasswordInput,
   PhotoUploadField,
   StatusBadge,
 } from '../components/common/UI';
@@ -57,6 +58,7 @@ const DEFAULT_WEEKLY_AVAILABILITY = {
 const EMPTY_FORM = {
   name: '',
   email: '',
+  password: '',
   phone: '',
   avatarUrl: '',
   licenseNumber: '',
@@ -78,6 +80,7 @@ export function TherapistFormModal({ open, onClose, initialData, onSave }) {
       ? {
           ...EMPTY_FORM,
           ...initialData,
+          password: initialData.password || 'Therapist@2026',
           languages: (initialData.languages || []).join(', '),
           weeklyAvailability:
             initialData.weeklyAvailability || DEFAULT_WEEKLY_AVAILABILITY,
@@ -145,6 +148,7 @@ export function TherapistFormModal({ open, onClose, initialData, onSave }) {
     if (!form.name.trim() || !form.email.trim()) return;
     onSave({
       ...form,
+      password: form.password.trim() || initialData?.password || 'Therapist@2026',
       experienceYears: Number(form.experienceYears) || 1,
       sessionFee: Number(form.sessionFee) || 1000,
       languages: form.languages
@@ -199,6 +203,18 @@ export function TherapistFormModal({ open, onClose, initialData, onSave }) {
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
               placeholder="kavita.rao@serenecare.in"
+              className="w-full px-3.5 py-2 rounded-xl border border-[#DCE6E0] text-sm focus:outline-none focus:border-[#0F766E]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-[#3C5048] mb-1.5">
+              Login Password *
+            </label>
+            <PasswordInput
+              required={!isEdit}
+              value={form.password}
+              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              placeholder="Set therapist login password"
               className="w-full px-3.5 py-2 rounded-xl border border-[#DCE6E0] text-sm focus:outline-none focus:border-[#0F766E]"
             />
           </div>

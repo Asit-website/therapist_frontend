@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { StatCard, StatusBadge } from '../components/common/UI';
 import { downloadCSV, formatINR } from '../utils/format';
+import { getCustomerSessionSummary } from '../utils/customerStats';
 import {
   BOOKING_REPORTS_DATA,
   CANCELLATION_BREAKDOWN,
@@ -130,18 +131,35 @@ export function ReportsView({
     } else if (reportTab === 'customers') {
       downloadCSV(
         `customer-consultation-report-${dateTag}.csv`,
-        ['Customer ID', 'Name', 'Concern', 'Assigned Therapist', 'Active Package', 'Credits Left', 'Total Sessions', 'Total Spend (INR)', 'Status'],
-        customers.map((c) => [
-          c.id,
-          c.name,
-          c.primaryConcern,
-          therapistMap[c.assignedTherapistId] || 'Unassigned',
-          c.activePackage,
-          c.creditsRemaining,
-          c.totalSessions,
-          c.totalSpent,
-          c.status,
-        ])
+        [
+          'Customer ID',
+          'Name',
+          'Concern',
+          'Assigned Therapist',
+          'Active Package',
+          'Total Sessions (Completed + Remaining)',
+          'Completed Sessions',
+          'Remaining Credits',
+          'Upcoming Scheduled',
+          'Total Spend (INR)',
+          'Status',
+        ],
+        customers.map((c) => {
+          const stats = getCustomerSessionSummary(c, appointments);
+          return [
+            c.id,
+            c.name,
+            c.primaryConcern,
+            therapistMap[c.assignedTherapistId] || 'Unassigned',
+            c.activePackage,
+            stats.totalWithRemaining,
+            stats.lifetimeCompleted,
+            stats.remainingCredits,
+            stats.upcomingScheduled,
+            c.totalSpent,
+            c.status,
+          ];
+        })
       );
     } else if (reportTab === 'packages') {
       downloadCSV(
@@ -342,7 +360,7 @@ export function ReportsView({
               Customer-wise Consultation Report
             </h4>
             <p className="text-xs text-[#62756D]">
-              Session attendance, assigned therapist, active credits & wellness progress per customer
+              Completed sessions, remaining package credits, upcoming bookings & wellness progress per customer
             </p>
           </div>
           <div className="overflow-x-auto">
@@ -351,8 +369,9 @@ export function ReportsView({
                 <tr className="bg-[#F8FAF9] border-b border-[#E5ECE8] text-[11px] font-semibold uppercase tracking-wider text-[#62756D]">
                   <th className="py-3.5 px-5">Customer</th>
                   <th className="py-3.5 px-4">Therapist</th>
-                  <th className="py-3.5 px-4">Active Package & Credits</th>
-                  <th className="py-3.5 px-4">Sessions Attended</th>
+                  <th className="py-3.5 px-4">Active Package & Quota</th>
+                  <th className="py-3.5 px-4">Completed</th>
+                  <th className="py-3.5 px-4">Remaining</th>
                   <th className="py-3.5 px-4">Latest Wellness Score</th>
                   <th className="py-3.5 px-4">Total Spend</th>
                   <th className="py-3.5 px-5 text-right">Account</th>
@@ -361,6 +380,7 @@ export function ReportsView({
               <tbody className="divide-y divide-[#EEF3F0] text-sm">
                 {customers.map((c) => {
                   const latestRep = c.consultationReports?.[0];
+                  const stats = getCustomerSessionSummary(c, appointments);
                   return (
                     <tr key={c.id} className="hover:bg-[#FAFDFB]">
                       <td className="py-4 px-5">
@@ -372,16 +392,52 @@ export function ReportsView({
                       <td className="py-4 px-4 text-xs font-medium text-[#172721]">
                         {therapistMap[c.assignedTherapistId] || 'Unassigned'}
                       </td>
-                      <td className="py-4 px-4 text-xs">
-                        <p className="font-semibold text-[#172721]">
+                      <td className="py-4 px-4 text-xs max-w-[220px]">
+                        <p className="font-semibold text-[#172721] truncate">
                           {c.activePackage}
                         </p>
-                        <p className="text-[#0F766E]">
-                          {c.creditsRemaining} credits left
-                        </p>
+                        {stats.hasActivePackage ? (
+                          <div className="mt-1.5 space-y-1">
+                            <p className="text-[11px] text-[#0F766E] font-medium">
+                              {stats.activePackageCompleted} / {stats.activePackageTotal}{' '}
+                              done ({stats.activeCompletionPct}%)
+                            </p>
+                            <div className="h-1.5 rounded-full bg-[#EAF1ED] overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-[#0F766E]"
+                                style={{ width: `${stats.activeCompletionPct}%` }}
+                              />
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-[#62756D] mt-0.5">
+                            No active bundle ({stats.totalWithRemaining} total)
+                          </p>
+                        )}
                       </td>
-                      <td className="py-4 px-4 font-semibold text-[#172721]">
-                        {c.totalSessions}
+                      <td className="py-4 px-4">
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold">
+                          {stats.lifetimeCompleted} Done
+                        </span>
+                        {stats.upcomingScheduled > 0 && (
+                          <p className="text-[11px] text-sky-700 font-medium mt-1">
+                            {stats.upcomingScheduled} upcoming
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-4 px-4">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-1 rounded-lg border text-xs font-bold ${
+                            stats.remainingCredits > 0
+                              ? 'bg-[#EFF6F3] text-[#0F766E] border-[#CBE3D8]'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                          }`}
+                        >
+                          {stats.remainingCredits} Left
+                        </span>
+                        <p className="text-[11px] text-[#62756D] mt-1">
+                          of {stats.totalWithRemaining} total
+                        </p>
                       </td>
                       <td className="py-4 px-4 text-xs">
                         {latestRep ? (

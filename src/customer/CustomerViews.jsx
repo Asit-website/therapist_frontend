@@ -37,6 +37,8 @@ import {
 } from '../components/common/UI';
 import { downloadTextFile, formatINR } from '../utils/format';
 import { getTherapistSlotsForDate } from '../utils/schedule';
+import { getAppointmentMeetLink } from '../utils/meet';
+import { GoogleMeetActions } from '../components/common/GoogleMeetLink';
 import { SPECIALIZATIONS_CATALOG } from '../data/mockData';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -60,6 +62,7 @@ export function CustomerDashboard({
   notifications,
   onNavigate,
   onJoinConsultation,
+  onNotify,
 }) {
   const preferredTherapist = therapists.find(
     (t) => t.id === customer.assignedTherapistId
@@ -96,16 +99,19 @@ export function CustomerDashboard({
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5 shrink-0">
-          {upcoming[0] && upcoming[0].mode !== 'Chat' && (
-            <button
-              onClick={() => onJoinConsultation?.(upcoming[0])}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#CCFBF1] text-[#0F766E] hover:bg-white text-xs sm:text-sm font-bold cursor-pointer shadow-xs"
-            >
-              <Video className="w-4 h-4" />
-              {upcoming[0].status === 'Live Now'
-                ? 'Join Live Call'
-                : `Join ${upcoming[0].mode} Room`}
-            </button>
+          {upcoming[0] && (
+            <GoogleMeetActions
+              appointment={upcoming[0]}
+              label={
+                upcoming[0].status === 'Live Now'
+                  ? 'Join Live Google Meet'
+                  : 'Join Google Meet'
+              }
+              variant="white"
+              showUrl={false}
+              onLaunch={(a) => onJoinConsultation?.(a)}
+              onCopied={(msg) => onNotify?.(msg)}
+            />
           )}
           <button
             onClick={() => onNavigate('book')}
@@ -217,24 +223,21 @@ export function CustomerDashboard({
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <StatusBadge status={apt.status} />
-                      {apt.mode !== 'Chat' && (
-                        <button
-                          type="button"
-                          onClick={() => onJoinConsultation?.(apt)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${
-                            apt.status === 'Live Now'
-                              ? 'bg-[#0F766E] hover:bg-[#115E59] text-white'
-                              : 'bg-[#E6F4F1] hover:bg-[#D5ECE6] text-[#0F766E]'
-                          }`}
-                        >
-                          <Video className="w-3.5 h-3.5" />
-                          {apt.status === 'Live Now'
-                            ? 'Join Live'
-                            : 'Join Room'}
-                        </button>
-                      )}
+                      <GoogleMeetActions
+                        appointment={apt}
+                        label={
+                          apt.status === 'Live Now'
+                            ? 'Join Live GMeet'
+                            : 'Google Meet'
+                        }
+                        variant={apt.status === 'Live Now' ? 'primary' : 'soft'}
+                        compact
+                        showUrl={false}
+                        onLaunch={(a) => onJoinConsultation?.(a)}
+                        onCopied={(msg) => onNotify?.(msg)}
+                      />
                     </div>
                   </div>
                 );
@@ -1193,6 +1196,7 @@ export function CustomerAppointments({
   customer,
   appointments,
   onJoinConsultation,
+  onNotify,
   onReschedule,
   onCancelWithPolicy,
 }) {
@@ -1287,10 +1291,14 @@ export function CustomerAppointments({
                     <p className="text-xs text-[#5E7471] mt-0.5">
                       {apt.date} at {apt.time} • {apt.packageUsed} • {apt.topic}
                     </p>
+                    {canChange && (
+                      <p className="text-[11px] font-mono text-[#0F766E] mt-1">
+                        Google Meet: {getAppointmentMeetLink(apt)}
+                      </p>
+                    )}
                     {apt.startedAt && (
                       <p className="text-[11px] text-[#0F766E] mt-0.5">
-                        Room: {apt.roomId || `SC-ROOM-${apt.id}`} • Started{' '}
-                        {apt.startedAt}
+                        Google Meet Started: {apt.startedAt}
                         {apt.endedAt ? ` • Ended ${apt.endedAt}` : ''}
                         {apt.actualDurationMins
                           ? ` (${apt.actualDurationMins}m)`
@@ -1311,21 +1319,18 @@ export function CustomerAppointments({
 
                   {canChange && (
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {apt.mode !== 'Chat' && (
-                        <button
-                          onClick={() => onJoinConsultation?.(apt)}
-                          className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${
-                            apt.status === 'Live Now'
-                              ? 'bg-[#0F766E] hover:bg-[#115E59] text-white'
-                              : 'bg-[#E6F4F1] hover:bg-[#D5ECE6] text-[#0F766E]'
-                          }`}
-                        >
-                          <Video className="w-3.5 h-3.5" />
-                          {apt.status === 'Live Now'
-                            ? 'Join Live Call'
-                            : 'Join Waiting Room'}
-                        </button>
-                      )}
+                      <GoogleMeetActions
+                        appointment={apt}
+                        label={
+                          apt.status === 'Live Now'
+                            ? 'Join Live GMeet'
+                            : 'Join Google Meet'
+                        }
+                        variant={apt.status === 'Live Now' ? 'primary' : 'soft'}
+                        showUrl={false}
+                        onLaunch={(a) => onJoinConsultation?.(a)}
+                        onCopied={(msg) => onNotify?.(msg)}
+                      />
                       <button
                         onClick={() => onReschedule(apt)}
                         className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold cursor-pointer"

@@ -26,12 +26,16 @@ import {
   Moon,
   Shield,
   Calendar,
+  Sparkles,
+  Video,
 } from 'lucide-react';
 import { Avatar, BrandLogo, StatusBadge } from '../components/common/UI';
 import { formatINR } from '../utils/format';
+import { getTherapistSlotsForDate } from '../utils/schedule';
 import {
   SPECIALIZATIONS_CATALOG,
   THERAPIST_PRICING_TIERS,
+  getTherapistPricingTier,
 } from '../data/mockData';
 import {
   CARE_CONCERNS,
@@ -60,6 +64,7 @@ export function PublicWebsite({
   packages,
   appointments,
   customers,
+  crmUsers = [],
   loggedInCustomer,
   loggedInTherapist,
   onCustomerLogin,
@@ -68,6 +73,7 @@ export function PublicWebsite({
   onTherapistLogin,
   onTherapistLogout,
   onAdminLogin,
+  onCrmLogin,
   onRequireLoginForBooking,
   onCancelPendingBooking,
   onRedirectCustomerBooking,
@@ -87,7 +93,8 @@ export function PublicWebsite({
     'cancellation',
   ]);
   const rawSlug = location.pathname.replace(/^\//, '').toLowerCase();
-  const isAuthRoute = rawSlug === 'login' || rawSlug === 'signup';
+  const isAuthRoute =
+    rawSlug === 'login' || rawSlug === 'signup' || rawSlug === 'crm-login';
   const page = validPages.has(rawSlug) ? rawSlug : 'home';
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -98,6 +105,9 @@ export function PublicWebsite({
 
   // Quick hero concern selector
   const [heroConcern, setHeroConcern] = useState('All');
+  const [activeConcernId, setActiveConcernId] = useState(
+    CARE_CONCERNS[0]?.id || 'anxiety'
+  );
 
   // Active package tier tab
   const [selectedPkgTier, setSelectedPkgTier] = useState('T1');
@@ -377,195 +387,464 @@ export function PublicWebsite({
         {/* ================= HOME PAGE ================= */}
         {page === 'home' && (
           <div>
-            {/* Warm Editorial Hero Section */}
-            <section className="relative overflow-hidden bg-gradient-to-b from-[#EDF4F0] via-[#F5F8F6] to-[#F7F9F7] border-b border-[#E3ECE7]">
-              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-18 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-                {/* Left Content */}
+            {/* Editorial Warm-Pearl Hero Section */}
+            <section className="relative overflow-hidden bg-gradient-to-br from-[#FBF9F4] via-[#F1F8F5] to-[#E6F4EF] border-b border-[#DCEAE4]">
+              {/* Soft Organic Ambient Glows */}
+              <div className="pointer-events-none absolute -top-32 -left-28 w-[420px] h-[420px] rounded-full bg-[#99F6E4]/25 blur-3xl" />
+              <div className="pointer-events-none absolute top-1/4 right-1/3 w-72 h-72 rounded-full bg-[#FDE68A]/20 blur-3xl" />
+              <div className="pointer-events-none absolute -bottom-32 -right-20 w-[480px] h-[480px] rounded-full bg-[#0F766E]/12 blur-3xl" />
+
+              <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-18 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+                {/* Left Editorial Story */}
                 <div className="lg:col-span-6 space-y-6">
-                  <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#D4E4DB] text-[#235A47] text-xs font-semibold shadow-2xs">
-                    <ShieldCheck className="w-4 h-4 text-[#0F766E]" />
-                    RCI-Verified Psychologists • 100% Private Care
+                  {/* Live Clinicians Overlapping Stack Pill */}
+                  <div className="inline-flex items-center gap-3 pr-4 pl-2 py-1.5 rounded-full bg-white/95 backdrop-blur-xs border border-[#D4E6DF] shadow-xs">
+                    <div className="flex -space-x-2">
+                      {approvedTherapists.slice(0, 3).map((th) => (
+                        <Avatar
+                          key={th.id}
+                          name={th.name}
+                          src={th.avatarUrl}
+                          color={th.avatarColor}
+                          size="sm"
+                        />
+                      ))}
+                    </div>
+                    <span className="text-xs font-semibold text-[#163530] flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                      {approvedTherapists.length * 15}+ RCI Psychologists Online Today
+                    </span>
                   </div>
 
-                  <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-[#14261F] leading-[1.12]">
-                    Compassionate mental health care,{' '}
-                    <span className="text-[#0F766E]">tailored to your life.</span>
+                  <h1 className="text-4xl sm:text-5xl lg:text-[3.5rem] font-extrabold tracking-[-0.03em] text-[#0D2623] leading-[1.06]">
+                    A quieter mind begins with the{' '}
+                    <span className="inline-block bg-[#D4EFE7] text-[#0B3531] px-3 py-0.5 rounded-2xl mt-1">
+                      right conversation.
+                    </span>
                   </h1>
 
-                  <p className="text-base sm:text-lg text-[#4B5F57] leading-relaxed max-w-xl">
-                    Explore qualified clinical psychologists, compare transparent
-                    therapy packages, and attend private video, audio, or live chat
-                    sessions from the comfort of home.
+                  <p className="text-base sm:text-[17px] text-[#445D58] leading-relaxed max-w-xl">
+                    BeCalmio connects you with verified clinical psychologists across
+                    4 transparent experience tiers starting at{' '}
+                    <strong className="text-[#0F766E]">₹699/session</strong> — via
+                    private encrypted video, audio, or live chat.
                   </p>
 
-                  {/* Interactive Concern Matcher Bar */}
-                  <div className="p-2 rounded-2xl bg-white border border-[#D7E4DC] shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center gap-2 max-w-xl">
-                    <select
-                      value={heroConcern}
-                      onChange={(e) => setHeroConcern(e.target.value)}
-                      className="flex-1 px-3.5 py-2.5 rounded-xl text-sm text-[#172721] bg-transparent focus:outline-none font-medium"
-                    >
-                      <option value="All">What would you like support with?</option>
-                      {SPECIALIZATIONS_CATALOG.map((sp) => (
-                        <option key={sp} value={sp}>
-                          {sp}
-                        </option>
+                  {/* Interactive Matcher Search Bar */}
+                  <div className="space-y-3 max-w-xl">
+                    <div className="p-2 rounded-2xl bg-white border border-[#C6DFD7] shadow-lg shadow-[#0F766E]/8 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <select
+                        value={heroConcern}
+                        onChange={(e) => setHeroConcern(e.target.value)}
+                        className="flex-1 px-3.5 py-2.5 rounded-xl text-sm text-[#172721] bg-transparent focus:outline-none font-medium"
+                      >
+                        <option value="All">What is weighing on you today?</option>
+                        {SPECIALIZATIONS_CATALOG.map((sp) => (
+                          <option key={sp} value={sp}>
+                            {sp}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        onClick={() => openTherapistsForConcern(heroConcern)}
+                        className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#0B3531] hover:bg-[#0F4C46] text-white text-sm font-semibold shadow-sm cursor-pointer shrink-0 transition-all"
+                      >
+                        Find Therapist <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="text-[#5E7471] font-semibold mr-1">
+                        Quick match:
+                      </span>
+                      {[
+                        'Anxiety & Panic',
+                        'Workplace Burnout',
+                        'Couples & Relationship',
+                        'Sleep & Mindfulness',
+                      ].map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => openTherapistsForConcern(tag)}
+                          className="px-3 py-1 rounded-full bg-white/90 hover:bg-[#0F766E] hover:text-white text-[#2F4E48] border border-[#D4E4DF] font-medium transition-colors cursor-pointer"
+                        >
+                          {tag}
+                        </button>
                       ))}
-                    </select>
-                    <button
-                      onClick={() => openTherapistsForConcern(heroConcern)}
-                      className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-sm font-semibold cursor-pointer shrink-0"
-                    >
-                      Find Therapist <ArrowRight className="w-4 h-4" />
-                    </button>
+                    </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
                     <button
                       onClick={() => openBooking()}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#134E4A] hover:bg-[#224A3D] text-white text-sm font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-gradient-to-r from-[#0F766E] to-[#0D9488] hover:from-[#115E59] hover:to-[#0F766E] text-white text-sm font-bold shadow-md shadow-[#0F766E]/20 cursor-pointer transition-all hover:-translate-y-0.5"
                     >
-                      Book 1-on-1 Consultation
+                      <Calendar className="w-4 h-4" /> Book Confidential Session
                     </button>
                     <button
                       onClick={() => navigate('packages')}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white border border-[#D2E0D8] hover:bg-[#EFF5F1] text-[#172721] text-sm font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl bg-white border border-[#C6DFD7] hover:border-[#0F766E] hover:bg-[#F2FAF8] text-[#172721] text-sm font-semibold cursor-pointer transition-all"
                     >
-                      Compare Care Packages
+                      View Care Packages
                     </button>
                   </div>
 
-                  {/* Trust Metrics */}
-                  <div className="grid grid-cols-3 gap-4 pt-4 border-t border-[#DCE7E0] max-w-lg">
-                    <div>
-                      <p className="text-2xl font-bold text-[#172721]">
-                        {approvedTherapists.length * 15}+
-                      </p>
-                      <p className="text-xs text-[#62756D]">Verified Specialists</p>
-                    </div>
-                    <div>
-                      <p className="text-2xl font-bold text-[#172721]">4.86 ★</p>
-                      <p className="text-xs text-[#62756D]">Client Satisfaction</p>
-                    </div>
-                    <div>
-                      <p className="text-2xl font-bold text-[#172721]">3,400+</p>
-                      <p className="text-xs text-[#62756D]">Sessions Completed</p>
-                    </div>
+                  {/* Trust Assurance Badges */}
+                  <div className="flex flex-wrap items-center gap-5 pt-2 text-xs text-[#48605B]">
+                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                      <ShieldCheck className="w-4 h-4 text-[#0F766E]" />
+                      100% Confidential
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                      <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+                      4.86/5 Client Rating (3,400+ sessions)
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                      <Clock className="w-4 h-4 text-[#0F766E]" />
+                      Free Reschedule &gt;24h
+                    </span>
                   </div>
                 </div>
 
-                {/* Right Editorial Photo + Floating Live Slot Card */}
+                {/* Right Layered Visual Stage + Live Clickable Slots */}
                 <div className="lg:col-span-6 relative">
-                  <div className="rounded-3xl overflow-hidden border border-[#D4E2DA] shadow-xl bg-white">
-                    <img
-                      src="/images/hero-wellness.jpg"
-                      alt="Serene therapy and mindfulness space"
-                      className="w-full h-[360px] sm:h-[440px] object-cover"
-                    />
+                  {/* Top-Right Floating Outcome Metric Pill */}
+                  <div className="hidden sm:flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-white/95 backdrop-blur-md border border-[#DCE8E4] shadow-xl text-xs absolute -top-4 right-4 z-20 animate-float-slow">
+                    <span className="w-8 h-8 rounded-xl bg-[#0B3531] text-[#5EEAD4] flex items-center justify-center shrink-0">
+                      <Sparkles className="w-4 h-4" />
+                    </span>
+                    <div>
+                      <p className="font-bold text-[#162A28] leading-none">
+                        Avg. +38% Calm Score
+                      </p>
+                      <p className="text-[10px] text-[#5E7471] mt-1">
+                        Reported within 4 structured sessions
+                      </p>
+                    </div>
                   </div>
 
-                  {/* Floating Live Availability Card */}
-                  <div className="sm:absolute sm:-bottom-5 sm:left-6 sm:right-6 mt-4 sm:mt-0 bg-white/95 backdrop-blur-md rounded-2xl border border-[#DCE6E0] p-4 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <Avatar
-                        name={approvedTherapists[0]?.name || 'Dr. Ananya Sharma'}
-                        src={approvedTherapists[0]?.avatarUrl}
-                        color={approvedTherapists[0]?.avatarColor || '#0F766E'}
+                  {/* Editorial Curved Sanctuary Frame */}
+                  <div className="p-3 rounded-[36px] bg-white/80 backdrop-blur-md border border-white shadow-2xl shadow-[#0B3531]/12 relative">
+                    <div className="rounded-[28px] overflow-hidden relative bg-[#0B3531]">
+                      <img
+                        src="/images/hero-wellness.jpg"
+                        alt="Calm and warm therapy consultation room"
+                        className="w-full h-[380px] sm:h-[470px] object-cover transition-transform duration-700 hover:scale-[1.03]"
                       />
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <p className="text-sm font-bold text-[#172721]">
-                            {approvedTherapists[0]?.name}
-                          </p>
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
-                            Available Today
-                          </span>
-                        </div>
-                        <p className="text-xs text-[#62756D]">
-                          {approvedTherapists[0]?.qualifications[0]} • Next slot 05:30 PM
-                        </p>
-                      </div>
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#0B3531]/55 to-transparent" />
                     </div>
-                    <button
-                      onClick={() =>
-                        openBooking({
-                          therapistId: approvedTherapists[0]?.id,
-                          date: '2026-12-11',
-                        })
-                      }
-                      className="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer shrink-0"
-                    >
-                      Book Today
-                    </button>
                   </div>
+
+                  {/* Bottom Interactive Quick-Book Slot Card */}
+                  {(() => {
+                    const heroTh = approvedTherapists[0];
+                    const heroOpenSlots = heroTh
+                      ? getTherapistSlotsForDate(heroTh, '2026-12-11', appointments)
+                          .slots.filter((s) => !s.occupied)
+                          .slice(0, 3)
+                      : [];
+                    return (
+                      <div className="sm:absolute sm:-bottom-6 sm:left-5 sm:right-5 mt-4 sm:mt-0 bg-white/95 backdrop-blur-xl rounded-2xl border border-[#D4E6E0] p-4 shadow-xl space-y-3 z-20">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <Avatar
+                              name={heroTh?.name || 'Dr. Ananya Sharma'}
+                              src={heroTh?.avatarUrl}
+                              color={heroTh?.avatarColor || '#0F766E'}
+                              size="md"
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <p className="text-sm font-bold text-[#172721] truncate">
+                                  {heroTh?.name}
+                                </p>
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold shrink-0">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                  Open Today
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-[#5E7471] truncate">
+                                {heroTh?.qualifications[0]} • {formatINR(heroTh?.sessionFee || 1999)}/sess
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            onClick={() =>
+                              openBooking({
+                                therapistId: heroTh?.id,
+                                date: '2026-12-11',
+                              })
+                            }
+                            className="px-3.5 py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer shrink-0"
+                          >
+                            Book Today
+                          </button>
+                        </div>
+
+                        {heroOpenSlots.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#EDF3F1]">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#5E7471] mr-1">
+                              Dec 11 Slots:
+                            </span>
+                            {heroOpenSlots.map((s) => (
+                              <button
+                                key={s.slot}
+                                type="button"
+                                onClick={() =>
+                                  openBooking({
+                                    therapistId: heroTh?.id,
+                                    date: '2026-12-11',
+                                    time: s.slot,
+                                  })
+                                }
+                                className="px-2.5 py-1 rounded-lg bg-[#E6F4F1] hover:bg-[#0F766E] text-[#0F766E] hover:text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                              >
+                                {s.slot}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             </section>
 
-            {/* Areas of Care / Specializations */}
-            <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-12">
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
-                <div>
-                  <span className="text-xs font-bold uppercase tracking-widest text-[#0F766E]">
-                    Areas We Support
-                  </span>
-                  <h2 className="text-2xl sm:text-3xl font-bold text-[#172721] mt-1">
-                    Personalized clinical care for what you are facing
-                  </h2>
+            {/* Interactive Concern & Specialist Matcher Band */}
+            <section className="bg-white py-16 border-b border-[#E5ECE8]">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+                  <div>
+                    <span className="text-xs font-bold uppercase tracking-widest text-[#0F766E]">
+                      Guided Clinical Support
+                    </span>
+                    <h2 className="text-2xl sm:text-3xl font-bold text-[#14261F] mt-1">
+                      Select what you&apos;re navigating — see your ideal match
+                    </h2>
+                  </div>
+                  <button
+                    onClick={() => navigate('therapists')}
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0F766E] hover:underline cursor-pointer"
+                  >
+                    Browse all specialists <ArrowRight className="w-4 h-4" />
+                  </button>
                 </div>
-                <button
-                  onClick={() => navigate('therapists')}
-                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0F766E] hover:underline cursor-pointer"
-                >
-                  Browse all specialists <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {CARE_CONCERNS.map((item) => {
-                  const Icon = CONCERN_ICONS[item.id] || Brain;
+                {(() => {
+                  const selectedConcern =
+                    CARE_CONCERNS.find((c) => c.id === activeConcernId) ||
+                    CARE_CONCERNS[0];
+                  const matchedSpecialist =
+                    approvedTherapists.find((t) =>
+                      t.specializations.includes(selectedConcern.specialization)
+                    ) || approvedTherapists[0];
                   return (
-                    <div
-                      key={item.id}
-                      onClick={() => openTherapistsForConcern(item.specialization)}
-                      className="bg-white rounded-2xl border border-[#E5ECE8] hover:border-[#0F766E] p-5 cursor-pointer transition-all hover:shadow-md flex flex-col justify-between space-y-4"
-                    >
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between">
-                          <div
-                            className={`w-10 h-10 rounded-xl flex items-center justify-center ${item.accent}`}
-                          >
-                            <Icon className="w-5 h-5" />
-                          </div>
-                          <span className="text-[11px] font-medium text-[#62756D] bg-[#F4F7F5] px-2.5 py-0.5 rounded-full">
-                            Avg. {item.sessionsAvg}
-                          </span>
-                        </div>
-                        <h3 className="text-base font-bold text-[#172721]">
-                          {item.title}
-                        </h3>
-                        <p className="text-xs text-[#586B63] leading-relaxed">
-                          {item.description}
-                        </p>
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+                      <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        {CARE_CONCERNS.map((item) => {
+                          const Icon = CONCERN_ICONS[item.id] || Brain;
+                          const isSelected = item.id === selectedConcern.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => setActiveConcernId(item.id)}
+                              className={`text-left rounded-2xl border p-4 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-3 ${
+                                isSelected
+                                  ? 'bg-[#F0FAF7] border-[#0F766E] ring-2 ring-[#0F766E]/20 shadow-sm'
+                                  : 'bg-[#FAFDFC] border-[#E2ECE9] hover:border-[#A9D3C8] hover:bg-white'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div
+                                  className={`w-10 h-10 rounded-xl flex items-center justify-center ${item.accent}`}
+                                >
+                                  <Icon className="w-5 h-5" />
+                                </div>
+                                <span className="text-[11px] font-semibold text-[#5E7471] bg-white px-2.5 py-0.5 rounded-full border border-[#E5ECE8]">
+                                  {item.sessionsAvg}
+                                </span>
+                              </div>
+                              <div>
+                                <h3 className="text-sm font-bold text-[#172721]">
+                                  {item.title}
+                                </h3>
+                                <p className="text-xs text-[#586B63] mt-1 line-clamp-2 leading-relaxed">
+                                  {item.description}
+                                </p>
+                              </div>
+                            </button>
+                          );
+                        })}
                       </div>
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F766E]">
-                        Explore specialists <ArrowRight className="w-3.5 h-3.5" />
-                      </span>
+
+                      {/* Live Recommended Match Card */}
+                      <div className="lg:col-span-5 rounded-3xl bg-[#0B3531] text-white p-6 sm:p-7 flex flex-col justify-between relative overflow-hidden shadow-xl">
+                        <div className="pointer-events-none absolute -top-20 -right-20 w-56 h-56 rounded-full bg-[#14B8A6]/20 blur-2xl" />
+                        <div className="relative space-y-5">
+                          <div>
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/12 text-[#5EEAD4] text-[11px] font-bold">
+                              <Sparkles className="w-3.5 h-3.5" /> Recommended Care
+                              Match
+                            </span>
+                            <h3 className="text-xl font-bold mt-3">
+                              {selectedConcern.title}
+                            </h3>
+                            <p className="text-xs text-[#C4E3DD] leading-relaxed mt-1.5">
+                              {selectedConcern.description}
+                            </p>
+                          </div>
+
+                          {matchedSpecialist && (
+                            <div className="p-4 rounded-2xl bg-white/8 border border-white/15 backdrop-blur-sm space-y-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#5EEAD4]">
+                                  Best Available Clinician
+                                </span>
+                                <span className="text-xs font-bold text-amber-300">
+                                  ★ {matchedSpecialist.rating}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-3">
+                                <Avatar
+                                  name={matchedSpecialist.name}
+                                  src={matchedSpecialist.avatarUrl}
+                                  color={matchedSpecialist.avatarColor}
+                                  size="md"
+                                />
+                                <div className="min-w-0">
+                                  <p className="text-sm font-bold text-white truncate">
+                                    {matchedSpecialist.name}
+                                  </p>
+                                  <p className="text-[11px] text-[#C4E3DD] truncate">
+                                    {matchedSpecialist.qualifications[0]} •{' '}
+                                    {formatINR(matchedSpecialist.sessionFee)}/sess
+                                  </p>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="relative pt-5 flex flex-wrap gap-2.5">
+                          {matchedSpecialist && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openBooking({
+                                  therapistId: matchedSpecialist.id,
+                                  date: '2026-12-11',
+                                })
+                              }
+                              className="flex-1 py-2.5 px-4 rounded-xl bg-[#14B8A6] hover:bg-[#0D9488] text-[#05201D] text-xs font-bold cursor-pointer transition-colors"
+                            >
+                              Book with {matchedSpecialist.name.split(' ').slice(0, 2).join(' ')}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openTherapistsForConcern(selectedConcern.specialization)
+                            }
+                            className="py-2.5 px-4 rounded-xl bg-white/12 hover:bg-white/20 text-white text-xs font-semibold border border-white/20 cursor-pointer transition-colors"
+                          >
+                            All Specialists →
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   );
-                })}
+                })()}
               </div>
             </section>
 
-            {/* Featured Verified Therapists */}
-            <section className="bg-white border-y border-[#E5ECE8] py-14">
+            {/* Dark Botanical Sanctuary: Online Session & Clinical Pillars */}
+            <section className="bg-[#0B3531] text-white py-16 lg:py-20 relative overflow-hidden">
+              <div className="pointer-events-none absolute -top-28 -right-24 w-96 h-96 rounded-full bg-[#14B8A6]/15 blur-3xl" />
+              <div className="pointer-events-none absolute -bottom-28 -left-24 w-80 h-80 rounded-full bg-[#5EEAD4]/10 blur-3xl" />
+
+              <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+                {/* Left Sanctuary Photo + Live Consultation UI Overlay */}
+                <div className="lg:col-span-5 relative">
+                  <div className="p-2.5 rounded-[32px] bg-white/10 border border-white/15 backdrop-blur-md shadow-2xl">
+                    <div className="rounded-[24px] overflow-hidden relative">
+                      <img
+                        src="/images/online-session.jpg"
+                        alt="Private online mental health consultation from home"
+                        className="w-full h-[380px] object-cover transition-transform duration-700 hover:scale-[1.03]"
+                      />
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#082623]/80 to-transparent" />
+                    </div>
+                  </div>
+                  <div className="sm:absolute sm:-bottom-5 sm:left-5 sm:right-5 mt-4 sm:mt-0 bg-[#0F443E]/95 backdrop-blur-lg rounded-2xl border border-white/15 p-4 shadow-xl space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="inline-flex items-center gap-2 font-bold text-white">
+                        <span className="w-7 h-7 rounded-xl bg-[#14B8A6]/20 text-[#5EEAD4] flex items-center justify-center">
+                          <Video className="w-3.5 h-3.5" />
+                        </span>
+                        Encrypted Tele-Therapy Studio
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 text-[10px] font-semibold">
+                        256-bit E2EE
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#C4E3DD]">
+                      Join Video, Audio &amp; Chat sessions directly from your Client
+                      Portal • 8 AM – 10 PM Daily
+                    </p>
+                  </div>
+                </div>
+
+                {/* Right Clinical Pillars */}
+                <div className="lg:col-span-7 space-y-6">
+                  <div>
+                    <span className="text-xs font-bold uppercase tracking-widest text-[#5EEAD4]">
+                      Why Choose BeCalmio
+                    </span>
+                    <h2 className="text-2xl sm:text-4xl font-bold text-white mt-1.5 leading-tight">
+                      Clinical rigor meets warm, accessible care
+                    </h2>
+                    <p className="text-sm text-[#CBE7E2] mt-2 max-w-xl">
+                      Built for consistency — every consultation, prescription,
+                      and progress check-in stays organized in one calm, private portal.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {CLINICAL_PILLARS.map((pillar) => (
+                      <div
+                        key={pillar.title}
+                        className="p-5 rounded-2xl bg-white/8 border border-white/12 hover:bg-white/12 backdrop-blur-sm transition-all duration-200 space-y-2"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-8 h-8 rounded-xl bg-[#14B8A6]/20 text-[#5EEAD4] flex items-center justify-center shrink-0">
+                            <CheckCircle2 className="w-4 h-4" />
+                          </span>
+                          <h3 className="text-sm font-bold text-white">
+                            {pillar.title}
+                          </h3>
+                        </div>
+                        <p className="text-xs text-[#C4E3DD] leading-relaxed">
+                          {pillar.detail}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Featured Verified Therapists on Warm Cream Canvas */}
+            <section className="bg-[#FBF9F4] border-b border-[#E5ECE8] py-16">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
                   <div>
                     <span className="text-xs font-bold uppercase tracking-widest text-[#0F766E]">
                       Meet Our Clinicians
                     </span>
-                    <h2 className="text-2xl sm:text-3xl font-bold text-[#172721] mt-1">
+                    <h2 className="text-2xl sm:text-3xl font-bold text-[#14261F] mt-1">
                       RCI-verified psychologists &amp; relationship therapists
                     </h2>
                   </div>
@@ -578,145 +857,112 @@ export function PublicWebsite({
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {approvedTherapists.slice(0, 3).map((th) => (
-                    <div
-                      key={th.id}
-                      className="rounded-2xl border border-[#E5ECE8] bg-[#FAFDFB] p-5 flex flex-col justify-between space-y-4 hover:border-[#B9D3C7] transition-all"
-                    >
-                      <div className="space-y-3">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-center gap-3">
-                            <Avatar
-                              name={th.name}
-                              src={th.avatarUrl}
-                              color={th.avatarColor}
-                              size="lg"
-                            />
-                            <div>
-                              <h3 className="text-base font-bold text-[#172721]">
-                                {th.name}
-                              </h3>
-                              <p className="text-xs text-[#62756D]">
-                                {th.experienceYears} yrs exp • {th.licenseNumber}
-                              </p>
-                              <div className="flex items-center gap-1 mt-1 text-xs">
-                                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                                <span className="font-bold">{th.rating}</span>
-                                <span className="text-[#62756D]">
-                                  ({th.reviewsCount})
-                                </span>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {approvedTherapists.slice(0, 3).map((th) => {
+                    const tier = getTherapistPricingTier(th.experienceYears);
+                    return (
+                      <div
+                        key={th.id}
+                        className="rounded-3xl border border-[#E2ECE9] bg-white p-6 flex flex-col justify-between space-y-4 hover:border-[#0F766E] hover:shadow-xl hover:shadow-[#0F766E]/8 transition-all duration-300 hover:-translate-y-1"
+                      >
+                        <div className="space-y-3.5">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-3.5">
+                              <Avatar
+                                name={th.name}
+                                src={th.avatarUrl}
+                                color={th.avatarColor}
+                                size="lg"
+                              />
+                              <div>
+                                <h3 className="text-base font-bold text-[#172721]">
+                                  {th.name}
+                                </h3>
+                                <p className="text-xs text-[#62756D]">
+                                  {th.experienceYears} yrs exp • {th.licenseNumber}
+                                </p>
+                                <div className="flex items-center gap-2 mt-1 text-xs">
+                                  <span className="inline-flex items-center gap-1">
+                                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                                    <span className="font-bold">{th.rating}</span>
+                                    <span className="text-[#62756D]">
+                                      ({th.reviewsCount})
+                                    </span>
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-full bg-[#E6F4F1] text-[#0F766E] text-[10px] font-bold">
+                                    {tier.id.replace('T', 'Tier ')}
+                                  </span>
+                                </div>
                               </div>
                             </div>
+                            <StatusBadge status={th.availabilityStatus} />
                           </div>
-                          <StatusBadge status={th.availabilityStatus} />
+
+                          <p className="text-xs font-semibold text-[#1F5442]">
+                            {th.qualifications.join(' • ')}
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {th.specializations.map((sp) => (
+                              <span
+                                key={sp}
+                                className="px-2.5 py-0.5 rounded-lg bg-[#F5F9F8] border border-[#DCE6E0] text-[#454880] text-[11px] font-medium"
+                              >
+                                {sp}
+                              </span>
+                            ))}
+                          </div>
+                          <p className="text-xs text-[#586B63] leading-relaxed line-clamp-2">
+                            {th.bio}
+                          </p>
                         </div>
 
-                        <p className="text-xs font-semibold text-[#1F5442]">
-                          {th.qualifications.join(' • ')}
-                        </p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {th.specializations.map((sp) => (
-                            <span
-                              key={sp}
-                              className="px-2 py-0.5 rounded-md bg-white border border-[#DCE6E0] text-[#454880] text-[11px] font-medium"
-                            >
-                              {sp}
+                        <div className="pt-3.5 border-t border-[#E6EFEA] space-y-3">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-[#62756D]">
+                              {th.modes.join(' • ')} •{' '}
+                              {th.languages.slice(0, 2).join(', ')}
                             </span>
-                          ))}
-                        </div>
-                        <p className="text-xs text-[#586B63] leading-relaxed line-clamp-2">
-                          {th.bio}
-                        </p>
-                      </div>
-
-                      <div className="pt-3 border-t border-[#E6EFEA] space-y-3">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-[#62756D]">
-                            {th.modes.join(' • ')}
-                          </span>
-                          <span className="font-bold text-sm text-[#172721]">
-                            {formatINR(th.sessionFee)} / session
-                          </span>
-                        </div>
-                        <div className="flex gap-2">
-                          <button
-                            onClick={() => setProfileTherapist(th)}
-                            className="flex-1 py-2 rounded-xl bg-white border border-[#DCE6E0] hover:bg-[#F3F7F5] text-xs font-semibold text-[#172721] cursor-pointer"
-                          >
-                            View Availability
-                          </button>
-                          <button
-                            onClick={() =>
-                              openBooking({
-                                therapistId: th.id,
-                                date: '2026-12-11',
-                              })
-                            }
-                            className="flex-1 py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer"
-                          >
-                            Book Slot
-                          </button>
+                            <span className="font-bold text-sm text-[#172721]">
+                              {formatINR(th.sessionFee)} / session
+                            </span>
+                          </div>
+                          <div className="flex gap-2">
+                            <button
+                              onClick={() => setProfileTherapist(th)}
+                              className="flex-1 py-2.5 rounded-xl bg-[#F5F9F8] border border-[#DCE6E0] hover:bg-[#EBF4F2] text-xs font-semibold text-[#172721] cursor-pointer transition-colors"
+                            >
+                              View Availability
+                            </button>
+                            <button
+                              onClick={() =>
+                                openBooking({
+                                  therapistId: th.id,
+                                  date: '2026-12-11',
+                                })
+                              }
+                              className="flex-1 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer transition-colors"
+                            >
+                              Book Slot
+                            </button>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </section>
 
-            {/* Online Consultation Experience + Clinical Pillars */}
-            <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-              <div className="lg:col-span-5">
-                <div className="rounded-3xl overflow-hidden border border-[#DCE6E0] shadow-lg bg-white">
-                  <img
-                    src="/images/online-session.jpg"
-                    alt="Private online mental health consultation from home"
-                    className="w-full h-[360px] object-cover"
-                  />
-                </div>
-              </div>
-              <div className="lg:col-span-7 space-y-6">
-                <div>
-                  <span className="text-xs font-bold uppercase tracking-widest text-[#0F766E]">
-                    Why Choose SereneCare
-                  </span>
-                  <h2 className="text-2xl sm:text-3xl font-bold text-[#172721] mt-1">
-                    Clinical rigor meets warm, accessible online sessions
-                  </h2>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {CLINICAL_PILLARS.map((pillar) => (
-                    <div
-                      key={pillar.title}
-                      className="p-4 rounded-2xl bg-white border border-[#E5ECE8] space-y-1.5"
-                    >
-                      <div className="flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-[#0F766E] shrink-0" />
-                        <h3 className="text-sm font-bold text-[#172721]">
-                          {pillar.title}
-                        </h3>
-                      </div>
-                      <p className="text-xs text-[#586B63] leading-relaxed">
-                        {pillar.detail}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </section>
-
-            {/* Consultation Packages & Quick Comparison */}
-            <section className="bg-white border-y border-[#E5ECE8] py-14">
+            {/* Consultation Packages by Tier (Popular Bundle Elevated in Dark Botanical) */}
+            <section className="bg-white border-b border-[#E5ECE8] py-16">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
                   <div>
                     <span className="text-xs font-bold uppercase tracking-widest text-[#0F766E]">
-                      Consultation Packages by Experience Tier
+                      Transparent Experience Tiers
                     </span>
-                    <h2 className="text-2xl sm:text-3xl font-bold text-[#172721] mt-1">
-                      Transparent plans designed for consistent healing
+                    <h2 className="text-2xl sm:text-3xl font-bold text-[#14261F] mt-1">
+                      Flexible bundles designed for consistent healing
                     </h2>
                   </div>
                   <button
@@ -728,15 +974,15 @@ export function PublicWebsite({
                 </div>
 
                 {/* Tier Selector Pills */}
-                <div className="flex flex-wrap items-center gap-2 mb-6">
+                <div className="flex flex-wrap items-center gap-2 mb-8">
                   {THERAPIST_PRICING_TIERS.map((tier) => (
                     <button
                       key={tier.id}
                       type="button"
                       onClick={() => setSelectedPkgTier(tier.id)}
-                      className={`px-4 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                      className={`px-4 py-2.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
                         selectedPkgTier === tier.id
-                          ? 'bg-[#0F766E] text-white border-[#0F766E] shadow-xs'
+                          ? 'bg-[#0B3531] text-white border-[#0B3531] shadow-sm'
                           : 'bg-[#F6FAF9] text-[#4B6360] border-[#DCE6E0] hover:bg-[#E6F4F1]'
                       }`}
                     >
@@ -745,62 +991,98 @@ export function PublicWebsite({
                   ))}
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
                   {activePackages
                     .filter((pkg) => pkg.tierId === selectedPkgTier)
                     .map((pkg) => {
                       const perSess = Math.round(pkg.price / pkg.sessionsCount);
                       const savings = Math.max(0, pkg.originalPrice - pkg.price);
+                      const discountPct =
+                        pkg.originalPrice > pkg.price
+                          ? Math.round((savings / pkg.originalPrice) * 100)
+                          : 0;
+                      const isPop = pkg.popular;
                       return (
                         <div
                           key={pkg.id}
-                          className={`rounded-2xl border p-6 flex flex-col justify-between ${
-                            pkg.popular
-                              ? 'border-[#0F766E] bg-[#F7FBF9] ring-1 ring-[#0F766E]/20 shadow-sm'
-                              : 'border-[#E5ECE8] bg-white'
+                          className={`rounded-3xl border p-6 sm:p-7 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1 ${
+                            isPop
+                              ? 'bg-[#0B3531] text-white border-[#0B3531] shadow-2xl shadow-[#0B3531]/20'
+                              : 'border-[#E2ECE9] bg-[#FAFDFC] text-[#172721] hover:shadow-md'
                           }`}
                         >
                           <div>
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs font-semibold text-[#62756D]">
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`text-xs font-semibold ${
+                                  isPop ? 'text-[#5EEAD4]' : 'text-[#5E7471]'
+                                }`}
+                              >
                                 {pkg.sessionsCount} Sessions Pack
                               </span>
-                              {pkg.popular ? (
-                                <span className="px-2.5 py-0.5 rounded-full bg-[#0F766E] text-white text-[10px] font-bold">
-                                  MOST POPULAR
+                              {isPop ? (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#14B8A6] text-[#05201D] text-[10px] font-bold">
+                                  <Sparkles className="w-3 h-3" /> BEST VALUE
                                 </span>
                               ) : (
                                 savings > 0 && (
-                                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
-                                    Save {formatINR(savings)}
+                                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                                    Save {formatINR(savings)} ({discountPct}%)
                                   </span>
                                 )
                               )}
                             </div>
-                            <h3 className="text-lg font-bold text-[#172721] mt-2">
+                            <h3 className="text-lg font-bold mt-2.5">
                               {pkg.name}
                             </h3>
-                            <p className="text-xs text-[#62756D] mt-1 min-h-[32px]">
+                            <p
+                              className={`text-xs mt-1 min-h-[32px] ${
+                                isPop ? 'text-[#C4E3DD]' : 'text-[#62756D]'
+                              }`}
+                            >
                               {pkg.tagline}
                             </p>
                             <div className="mt-4 flex items-baseline gap-2">
-                              <span className="text-2xl font-bold text-[#172721]">
+                              <span className="text-3xl font-extrabold">
                                 {formatINR(pkg.price)}
                               </span>
-                              <span className="text-xs text-[#899B93] line-through">
+                              <span
+                                className={`text-xs line-through ${
+                                  isPop ? 'text-[#84ABA3]' : 'text-[#899B93]'
+                                }`}
+                              >
                                 {formatINR(pkg.originalPrice)}
                               </span>
                             </div>
-                            <p className="text-[11px] text-[#0F766E] font-semibold mt-1">
-                              {formatINR(perSess)} / session • {pkg.validityDays}d validity
+                            <p
+                              className={`text-[11px] font-semibold mt-1 ${
+                                isPop ? 'text-[#5EEAD4]' : 'text-[#0F766E]'
+                              }`}
+                            >
+                              {formatINR(perSess)} / session • {pkg.validityDays}d
+                              validity
                             </p>
-                            <ul className="mt-3 pt-3 border-t border-[#EDF2EF] space-y-1.5 text-xs text-[#4A5D55]">
+                            <ul
+                              className={`mt-4 pt-4 border-t space-y-2 text-xs ${
+                                isPop
+                                  ? 'border-white/15 text-[#DDF2EE]'
+                                  : 'border-[#EDF2EF] text-[#4A5D55]'
+                              }`}
+                            >
                               <li className="flex items-center gap-1.5">
-                                <Check className="w-3.5 h-3.5 text-[#0F766E]" />
+                                <Check
+                                  className={`w-3.5 h-3.5 ${
+                                    isPop ? 'text-[#5EEAD4]' : 'text-[#0F766E]'
+                                  }`}
+                                />
                                 Modes: {pkg.modes.join(', ')}
                               </li>
                               <li className="flex items-center gap-1.5">
-                                <Check className="w-3.5 h-3.5 text-[#0F766E]" />
+                                <Check
+                                  className={`w-3.5 h-3.5 ${
+                                    isPop ? 'text-[#5EEAD4]' : 'text-[#0F766E]'
+                                  }`}
+                                />
                                 Free reschedule &gt;24h
                               </li>
                             </ul>
@@ -808,10 +1090,10 @@ export function PublicWebsite({
 
                           <button
                             onClick={() => openBooking({ packageId: pkg.id })}
-                            className={`mt-5 w-full py-2.5 rounded-xl text-xs font-semibold cursor-pointer ${
-                              pkg.popular
-                                ? 'bg-[#0F766E] hover:bg-[#115E59] text-white'
-                                : 'bg-[#EEF5F1] hover:bg-[#DFEBE4] text-[#1E5441]'
+                            className={`mt-6 w-full py-3 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+                              isPop
+                                ? 'bg-[#14B8A6] hover:bg-[#0D9488] text-[#05201D]'
+                                : 'bg-[#0F766E] hover:bg-[#115E59] text-white'
                             }`}
                           >
                             Select &amp; Pay Online
@@ -823,79 +1105,105 @@ export function PublicWebsite({
               </div>
             </section>
 
-            {/* Testimonials & Reviews */}
-            <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
-              <div className="text-center max-w-2xl mx-auto mb-10">
-                <span className="text-xs font-bold uppercase tracking-widest text-[#0F766E]">
-                  Client Stories &amp; Reviews
-                </span>
-                <h2 className="text-2xl sm:text-3xl font-bold text-[#172721] mt-2">
-                  Real progress from verified consultations
-                </h2>
-              </div>
+            {/* Client Stories & Real Outcomes */}
+            <section className="bg-[#F4F8F7] py-16">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div className="text-center max-w-2xl mx-auto mb-10">
+                  <span className="text-xs font-bold uppercase tracking-widest text-[#0F766E]">
+                    Client Stories &amp; Reviews
+                  </span>
+                  <h2 className="text-2xl sm:text-3xl font-bold text-[#14261F] mt-2">
+                    Real progress from verified consultations
+                  </h2>
+                </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-                {TESTIMONIALS.map((t) => (
-                  <div
-                    key={t.id}
-                    className="bg-white rounded-2xl border border-[#E5ECE8] p-5 flex flex-col justify-between space-y-4"
-                  >
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-0.5 text-amber-400">
-                          {Array.from({ length: t.rating }).map((_, i) => (
-                            <Star key={i} className="w-3.5 h-3.5 fill-amber-400" />
-                          ))}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+                  {TESTIMONIALS.map((t) => {
+                    const firstName = t.name.split(' ')[0].toLowerCase();
+                    const matchedCust = customers.find((c) =>
+                      c.name.toLowerCase().startsWith(firstName)
+                    );
+                    return (
+                      <div
+                        key={t.id}
+                        className="bg-white rounded-3xl border border-[#E2ECE9] hover:border-[#0F766E] hover:shadow-lg transition-all duration-200 p-6 flex flex-col justify-between space-y-4"
+                      >
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-0.5 text-amber-400">
+                              {Array.from({ length: t.rating }).map((_, i) => (
+                                <Star
+                                  key={i}
+                                  className="w-3.5 h-3.5 fill-amber-400"
+                                />
+                              ))}
+                            </div>
+                            <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#E6F4F1] text-[#0F766E]">
+                              {t.concern}
+                            </span>
+                          </div>
+                          <p className="text-xs sm:text-sm text-[#32463E] leading-relaxed">
+                            &ldquo;{t.quote}&rdquo;
+                          </p>
                         </div>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F2F6F4] text-[#0F766E]">
-                          {t.concern}
-                        </span>
+                        <div className="pt-3 border-t border-[#EFF3F0] flex items-center gap-2.5 text-xs">
+                          <Avatar
+                            name={t.name}
+                            src={matchedCust?.avatarUrl}
+                            color="#0F766E"
+                            size="sm"
+                          />
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#172721] truncate">
+                              {t.name}{' '}
+                              <span className="font-normal text-[#62756D]">
+                                ({t.city})
+                              </span>
+                            </p>
+                            <p className="text-[11px] text-[#0F766E] truncate">
+                              {t.therapist}
+                            </p>
+                          </div>
+                        </div>
                       </div>
-                      <p className="text-xs sm:text-sm text-[#32463E] leading-relaxed">
-                        &ldquo;{t.quote}&rdquo;
-                      </p>
-                    </div>
-                    <div className="pt-3 border-t border-[#EFF3F0] text-xs">
-                      <p className="font-bold text-[#172721]">
-                        {t.name}{' '}
-                        <span className="font-normal text-[#62756D]">
-                          ({t.city})
-                        </span>
-                      </p>
-                      <p className="text-[11px] text-[#0F766E] mt-0.5">
-                        {t.therapist} • {t.packageName}
-                      </p>
-                    </div>
-                  </div>
-                ))}
+                    );
+                  })}
+                </div>
               </div>
             </section>
 
-            {/* Bottom Call-to-Action Banner */}
-            <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10">
-              <div className="rounded-3xl bg-gradient-to-r from-[#0F766E] via-[#128278] to-[#115E59] text-white p-8 sm:p-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 shadow-md">
-                <div className="space-y-2 max-w-2xl">
-                  <h2 className="text-2xl sm:text-3xl font-bold">
-                    Ready to take the first step toward calmer days?
-                  </h2>
-                  <p className="text-sm text-[#D7F2EC]">
-                    Create your client account in 30 seconds or book your first
-                    confidential consultation directly online.
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-3">
-                  <button
-                    onClick={() => openAuth('signup')}
-                    className="px-5 py-3 rounded-xl bg-white text-[#0F766E] text-sm font-bold hover:bg-[#EDF7F5] transition-colors cursor-pointer"
-                  >
-                    Create Free Account
-                  </button>
-                  <button
-                    onClick={() => openBooking()}
-                    className="px-5 py-3 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-semibold border border-white/25 transition-colors cursor-pointer"
-                  >
-                    Book Online Now
-                  </button>
+            {/* Grounded Bottom Sanctuary CTA */}
+            <section className="bg-[#F4F8F7] pb-14">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div className="relative overflow-hidden rounded-[32px] bg-gradient-to-r from-[#0B3531] via-[#0F524C] to-[#0F766E] text-white p-8 sm:p-12 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 shadow-2xl shadow-[#0B3531]/20">
+                  <div className="pointer-events-none absolute -top-24 -right-24 w-80 h-80 rounded-full bg-[#5EEAD4]/15 blur-3xl" />
+                  <div className="relative space-y-2.5 max-w-2xl">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/12 text-[11px] font-semibold text-[#5EEAD4]">
+                      <Sparkles className="w-3.5 h-3.5" /> Confidential • Safe •
+                      Judgment-Free
+                    </span>
+                    <h2 className="text-2xl sm:text-3xl font-bold">
+                      Ready to take your first gentle step toward calmer days?
+                    </h2>
+                    <p className="text-sm text-[#D7F2EC]">
+                      Create your free client account in 30 seconds or book your
+                      confidential consultation directly inside your Care Portal.
+                    </p>
+                  </div>
+                  <div className="relative flex flex-wrap gap-3">
+                    <button
+                      onClick={() => openAuth('signup')}
+                      className="px-6 py-3 rounded-xl bg-[#14B8A6] hover:bg-[#0D9488] text-[#05201D] text-sm font-bold shadow-sm transition-all hover:-translate-y-0.5 cursor-pointer"
+                    >
+                      Create Free Account
+                    </button>
+                    <button
+                      onClick={() => openBooking()}
+                      className="px-6 py-3 rounded-xl bg-white/12 hover:bg-white/22 text-white text-sm font-semibold border border-white/25 transition-all cursor-pointer"
+                    >
+                      Book Online Now
+                    </button>
+                  </div>
                 </div>
               </div>
             </section>
@@ -1655,10 +1963,16 @@ export function PublicWebsite({
               Customer Login / Registration
             </button>
             <button
+              onClick={() => openAuth('crm')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F766E] text-white font-semibold hover:bg-[#115E59] cursor-pointer mr-2"
+            >
+              <Users className="w-3.5 h-3.5" /> CRM Login
+            </button>
+            <button
               onClick={() => openAuth('admin')}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#244D40] text-white font-semibold hover:bg-[#0F766E] cursor-pointer"
             >
-              <LayoutDashboard className="w-3.5 h-3.5" /> Admin &amp; CRM Portal
+              <LayoutDashboard className="w-3.5 h-3.5" /> Admin Portal
             </button>
           </div>
         </div>
@@ -1672,14 +1986,22 @@ export function PublicWebsite({
         key={`auth-${isAuthRoute ? rawSlug : authInitialMode}-${authModalOpen || isAuthRoute}-${authBookingPrompt}`}
         open={authModalOpen || isAuthRoute}
         onClose={closeAuthModal}
-        initialMode={isAuthRoute && rawSlug === 'signup' ? 'signup' : authInitialMode}
+        initialMode={
+          isAuthRoute && rawSlug === 'signup'
+            ? 'signup'
+            : isAuthRoute && rawSlug === 'crm-login'
+            ? 'crm'
+            : authInitialMode
+        }
         bookingPrompt={authBookingPrompt}
         customers={customers}
         therapists={therapists}
+        crmUsers={crmUsers}
         onCustomerLogin={onCustomerLogin}
         onCustomerSignup={onCustomerSignup}
         onAdminLogin={onAdminLogin}
         onTherapistLogin={onTherapistLogin}
+        onCrmLogin={onCrmLogin}
       />
 
       <TherapistPublicProfileModal

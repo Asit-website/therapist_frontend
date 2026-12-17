@@ -355,6 +355,7 @@ export function CustomerPanel({
                 notifications={notifications}
                 onNavigate={onNavigateTab}
                 onJoinConsultation={onJoinConsultation}
+                onNotify={onNotify}
               />
             )}
 
@@ -401,6 +402,7 @@ export function CustomerPanel({
                 customer={customer}
                 appointments={appointments}
                 onJoinConsultation={onJoinConsultation}
+                onNotify={onNotify}
                 onReschedule={(apt) => {
                   setRescheduleTarget(apt);
                   setRescheduleDate(apt.date);

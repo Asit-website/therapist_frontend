@@ -19,20 +19,31 @@ import {
   Video,
   Phone,
   MessageSquare,
+  PlusCircle,
+  MinusCircle,
+  ArrowUpDown,
 } from 'lucide-react';
 import {
   Avatar,
   Drawer,
   Modal,
+  PasswordInput,
   PhotoUploadField,
   StatCard,
   StatusBadge,
 } from '../components/common/UI';
 import { formatINR } from '../utils/format';
+import {
+  getCustomerSessionSummary,
+  matchesCustomerSearch,
+} from '../utils/customerStats';
+import { SessionCreditDebitModal } from '../components/common/SessionCreditDebitModal';
+import { GoogleMeetActions } from '../components/common/GoogleMeetLink';
 
 const EMPTY_CUSTOMER_FORM = {
   name: '',
   email: '',
+  password: '',
   phone: '',
   avatarUrl: '',
   age: 28,
@@ -49,7 +60,13 @@ const EMPTY_CUSTOMER_FORM = {
 function CustomerFormModal({ open, onClose, initialData, therapists, onSave }) {
   const isEdit = Boolean(initialData);
   const [form, setForm] = useState(() =>
-    initialData ? { ...initialData } : EMPTY_CUSTOMER_FORM
+    initialData
+      ? {
+          ...EMPTY_CUSTOMER_FORM,
+          ...initialData,
+          password: initialData.password || 'Client@2026',
+        }
+      : EMPTY_CUSTOMER_FORM
   );
 
   const handleSubmit = (e) => {
@@ -57,6 +74,7 @@ function CustomerFormModal({ open, onClose, initialData, therapists, onSave }) {
     if (!form.name.trim() || !form.email.trim()) return;
     onSave({
       ...form,
+      password: form.password.trim() || initialData?.password || 'Client@2026',
       age: Number(form.age) || 25,
     });
     onClose();
@@ -106,6 +124,18 @@ function CustomerFormModal({ open, onClose, initialData, therapists, onSave }) {
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
               placeholder="riya.d@gmail.com"
+              className="w-full px-3.5 py-2 rounded-xl border border-[#DCE6E0] text-sm focus:outline-none focus:border-[#0F766E]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-[#3C5048] mb-1">
+              Login Password *
+            </label>
+            <PasswordInput
+              required={!isEdit}
+              value={form.password}
+              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              placeholder="Set customer login password"
               className="w-full px-3.5 py-2 rounded-xl border border-[#DCE6E0] text-sm focus:outline-none focus:border-[#0F766E]"
             />
           </div>
@@ -270,6 +300,8 @@ export function CustomersView({
   onAddCustomer,
   onUpdateCustomer,
   onAssignPackageToCustomer,
+  onAdjustCustomerCredits,
+  onNotify,
 }) {
   const [statusFilter, setStatusFilter] = useState('All');
   const [localSearch, setLocalSearch] = useState('');
@@ -280,6 +312,19 @@ export function CustomersView({
   const [editingCustomer, setEditingCustomer] = useState(null);
   const [clinicalUnlockedIds, setClinicalUnlockedIds] = useState({});
   const [assignPkgId, setAssignPkgId] = useState('');
+  const [creditModalState, setCreditModalState] = useState({
+    open: false,
+    customerId: null,
+    initialType: 'credit',
+  });
+
+  const openCreditDebitModal = (customer, initialType = 'credit') => {
+    setCreditModalState({
+      open: true,
+      customerId: customer.id,
+      initialType,
+    });
+  };
 
   const query = (localSearch || globalSearch).trim().toLowerCase();
 
@@ -294,20 +339,7 @@ export function CustomersView({
   const filteredCustomers = useMemo(() => {
     return customers.filter((c) => {
       if (statusFilter !== 'All' && c.status !== statusFilter) return false;
-      if (query) {
-        const haystack = [
-          c.name,
-          c.email,
-          c.id,
-          c.city,
-          c.primaryConcern,
-          c.activePackage,
-          c.registrationSource,
-        ]
-          .join(' ')
-          .toLowerCase();
-        if (!haystack.includes(query)) return false;
-      }
+      if (query && !matchesCustomerSearch(c, query)) return false;
       return true;
     });
   }, [customers, statusFilter, query]);
@@ -316,6 +348,9 @@ export function CustomersView({
   const customerAppointments = selectedCustomer
     ? appointments.filter((a) => a.customerId === selectedCustomer.id)
     : [];
+  const selectedSessionSummary = selectedCustomer
+    ? getCustomerSessionSummary(selectedCustomer, appointments)
+    : null;
 
   const openCustomerDrawer = (customer, tab = 'profile') => {
     setSelectedCustomerId(customer.id);
@@ -338,6 +373,22 @@ export function CustomersView({
   const totalPurchasedPackages = customers.reduce(
     (sum, c) => sum + (c.purchasedPackages?.length || 0),
     0
+  );
+  const { totalCompletedSessions, totalRemainingSessions } = useMemo(
+    () =>
+      customers.reduce(
+        (acc, c) => {
+          const stats = getCustomerSessionSummary(c, appointments);
+          return {
+            totalCompletedSessions:
+              acc.totalCompletedSessions + stats.lifetimeCompleted,
+            totalRemainingSessions:
+              acc.totalRemainingSessions + stats.remainingCredits,
+          };
+        },
+        { totalCompletedSessions: 0, totalRemainingSessions: 0 }
+      ),
+    [customers, appointments]
   );
 
   const handleSaveCustomer = (formData) => {
@@ -372,9 +423,10 @@ export function CustomersView({
           accentClass="bg-[#EAF4FA] text-[#2E6F95]"
         />
         <StatCard
-          title="Purchased Packages"
-          value={totalPurchasedPackages}
-          subtitle="across client base"
+          title="Client Sessions Balance"
+          value={`${totalCompletedSessions} / ${totalRemainingSessions}`}
+          trend={`${totalPurchasedPackages} pkgs`}
+          subtitle="completed vs remaining credits"
           icon={Package}
           accentClass="bg-[#EEF0FA] text-[#5B5F97]"
         />
@@ -442,8 +494,8 @@ export function CustomersView({
                 <th className="py-3.5 px-5">Customer Profile</th>
                 <th className="py-3.5 px-4">Registration & Care Focus</th>
                 <th className="py-3.5 px-4">Assigned Therapist</th>
-                <th className="py-3.5 px-4">Purchased Packages</th>
-                <th className="py-3.5 px-4">Sessions & Spend</th>
+                <th className="py-3.5 px-4">Active Package & Quota</th>
+                <th className="py-3.5 px-4">Sessions (Done / Left)</th>
                 <th className="py-3.5 px-4">Account Status</th>
                 <th className="py-3.5 px-5 text-right">Actions</th>
               </tr>
@@ -458,6 +510,7 @@ export function CustomersView({
               ) : (
                 filteredCustomers.map((c) => {
                   const therapist = therapistMap[c.assignedTherapistId];
+                  const stats = getCustomerSessionSummary(c, appointments);
                   return (
                     <tr key={c.id} className="hover:bg-[#FAFDFB] transition-colors">
                       <td className="py-4 px-5">
@@ -507,24 +560,57 @@ export function CustomersView({
                       <td className="py-4 px-4">
                         <button
                           onClick={() => openCustomerDrawer(c, 'packages')}
-                          className="text-left group cursor-pointer"
+                          className="text-left group cursor-pointer w-full max-w-[230px]"
                         >
-                          <p className="text-xs font-semibold text-[#172721] group-hover:text-[#0F766E]">
+                          <p className="text-xs font-semibold text-[#172721] group-hover:text-[#0F766E] truncate">
                             {c.activePackage}
                           </p>
-                          <p className="text-[11px] text-[#0F766E] font-medium mt-0.5">
-                            {c.creditsRemaining} credits left •{' '}
-                            {c.purchasedPackages?.length || 0} total
-                          </p>
+                          {stats.hasActivePackage ? (
+                            <div className="mt-1.5 space-y-1">
+                              <div className="flex items-center justify-between text-[11px] font-medium">
+                                <span className="text-[#0F766E]">
+                                  {stats.activePackageCompleted}/{stats.activePackageTotal} used
+                                </span>
+                                <span className="text-[#62756D]">
+                                  {stats.activePackageRemaining} left
+                                </span>
+                              </div>
+                              <div className="h-1.5 w-full rounded-full bg-[#EAF1ED] overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-[#0F766E]"
+                                  style={{ width: `${stats.activeCompletionPct}%` }}
+                                />
+                              </div>
+                            </div>
+                          ) : (
+                            <p className="text-[11px] text-[#62756D] font-medium mt-0.5">
+                              {stats.remainingCredits} credits left •{' '}
+                              {c.purchasedPackages?.length || 0} total pkgs
+                            </p>
+                          )}
                         </button>
                       </td>
 
                       <td className="py-4 px-4">
-                        <p className="font-semibold text-[#172721]">
-                          {formatINR(c.totalSpent)}
-                        </p>
-                        <p className="text-[11px] text-[#62756D]">
-                          {c.totalSessions} sessions
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold">
+                            {stats.lifetimeCompleted} Done
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${
+                              stats.remainingCredits > 0
+                                ? 'bg-[#EFF6F3] text-[#0F766E] border-[#CBE3D8]'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            {stats.remainingCredits} Remaining
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#62756D] mt-1">
+                          {stats.upcomingScheduled > 0
+                            ? `${stats.upcomingScheduled} upcoming • `
+                            : ''}
+                          {formatINR(c.totalSpent)} spent
                         </p>
                       </td>
 
@@ -548,6 +634,13 @@ export function CustomersView({
                               <CheckCircle2 className="w-4 h-4" />
                             </button>
                           )}
+                          <button
+                            title="Credit or Debit Extra Sessions"
+                            onClick={() => openCreditDebitModal(c, 'credit')}
+                            className="p-2 rounded-lg bg-[#EFF6F3] hover:bg-[#DDEEE6] text-[#0F766E] cursor-pointer"
+                          >
+                            <ArrowUpDown className="w-4 h-4" />
+                          </button>
                           <button
                             title="View Profile, Packages & Reports"
                             onClick={() => openCustomerDrawer(c, 'profile')}
@@ -639,6 +732,85 @@ export function CustomersView({
               </div>
             </div>
 
+            {/* Session Completion & Balance Tracker */}
+            {selectedSessionSummary && (
+              <div className="p-4 rounded-2xl border border-[#DCE8E1] bg-white space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#62756D]">
+                      Session Progress Summary
+                    </p>
+                    {selectedSessionSummary.hasActivePackage && (
+                      <span className="text-xs font-semibold text-[#0F766E]">
+                        Active Package: {selectedSessionSummary.activePackageCompleted} /{' '}
+                        {selectedSessionSummary.activePackageTotal} Completed (
+                        {selectedSessionSummary.activePackageRemaining} Remaining)
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => openCreditDebitModal(selectedCustomer, 'credit')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EFF6F3] hover:bg-[#DDEEE6] text-[#0F766E] text-xs font-semibold border border-[#CBE3D8] cursor-pointer"
+                  >
+                    <ArrowUpDown className="w-3.5 h-3.5" />
+                    Credit / Debit Sessions
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="p-3 rounded-xl bg-[#F8FAF9] border border-[#E5ECE8]">
+                    <p className="text-[11px] font-medium text-[#62756D]">
+                      Total Sessions
+                    </p>
+                    <p className="text-lg font-bold text-[#172721] mt-0.5">
+                      {selectedSessionSummary.totalWithRemaining}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
+                    <p className="text-[11px] font-medium text-emerald-800">
+                      Completed
+                    </p>
+                    <p className="text-lg font-bold text-emerald-900 mt-0.5">
+                      {selectedSessionSummary.lifetimeCompleted}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#EFF6F3] border border-[#CBE3D8]">
+                    <p className="text-[11px] font-medium text-[#0F766E]">
+                      Remaining Credits
+                    </p>
+                    <p className="text-lg font-bold text-[#0F766E] mt-0.5">
+                      {selectedSessionSummary.remainingCredits}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-sky-50/70 border border-sky-200/80">
+                    <p className="text-[11px] font-medium text-sky-800">
+                      Upcoming / Scheduled
+                    </p>
+                    <p className="text-lg font-bold text-sky-900 mt-0.5">
+                      {selectedSessionSummary.upcomingScheduled}
+                    </p>
+                  </div>
+                </div>
+
+                {selectedSessionSummary.hasActivePackage && (
+                  <div className="space-y-1">
+                    <div className="h-2 rounded-full bg-[#EFF4F1] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[#0F766E] transition-all"
+                        style={{
+                          width: `${selectedSessionSummary.activeCompletionPct}%`,
+                        }}
+                      />
+                    </div>
+                    <p className="text-[11px] text-[#62756D]">
+                      {selectedSessionSummary.activeCompletionPct}% of active package
+                      sessions completed • {selectedCustomer.activePackage}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Sub-tabs matching SOW C bullets */}
             <div className="flex flex-wrap gap-1.5 p-1 rounded-xl bg-[#F2F6F4] border border-[#E3ECE7]">
               {[
@@ -710,7 +882,10 @@ export function CustomersView({
                     <p className="text-[#62756D]">Lifetime Spend & Sessions</p>
                     <p className="text-sm font-bold text-[#0F766E] mt-1">
                       {formatINR(selectedCustomer.totalSpent)} •{' '}
-                      {selectedCustomer.totalSessions} sessions
+                      {selectedSessionSummary?.lifetimeCompleted ?? selectedCustomer.totalSessions}{' '}
+                      completed •{' '}
+                      {selectedSessionSummary?.remainingCredits ?? selectedCustomer.creditsRemaining}{' '}
+                      remaining
                     </p>
                   </div>
                 </div>
@@ -824,6 +999,84 @@ export function CustomersView({
                   </div>
                 </div>
 
+                {/* Manual Extra Credit / Debit Controls */}
+                <div className="p-4 rounded-2xl bg-white border border-[#DCE8E1] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold text-[#172721]">
+                      Manual Session Credit / Debit
+                    </p>
+                    <p className="text-[11px] text-[#62756D]">
+                      Current remaining credits:{' '}
+                      <strong className="text-[#0F766E]">
+                        {selectedSessionSummary?.remainingCredits ??
+                          selectedCustomer.creditsRemaining}
+                      </strong>
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() =>
+                        openCreditDebitModal(selectedCustomer, 'credit')
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0F766E] hover:bg-[#0D5F59] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <PlusCircle className="w-3.5 h-3.5" />+ Credit
+                    </button>
+                    <button
+                      onClick={() =>
+                        openCreditDebitModal(selectedCustomer, 'debit')
+                      }
+                      disabled={
+                        (selectedSessionSummary?.remainingCredits ??
+                          selectedCustomer.creditsRemaining) <= 0
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <MinusCircle className="w-3.5 h-3.5" />- Debit
+                    </button>
+                  </div>
+                </div>
+
+                {(selectedCustomer.creditAdjustments || []).length > 0 && (
+                  <div className="p-4 rounded-2xl border border-[#E5ECE8] bg-[#FAFDFB] space-y-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#62756D]">
+                      Credit / Debit Adjustment History
+                    </p>
+                    <div className="space-y-2">
+                      {selectedCustomer.creditAdjustments.map((adj) => (
+                        <div
+                          key={adj.id}
+                          className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-white border border-[#E5ECE8] text-xs"
+                        >
+                          <div className="min-w-0">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded font-bold mr-2 ${
+                                adj.type === 'Credit'
+                                  ? 'bg-emerald-50 text-emerald-800'
+                                  : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {adj.type === 'Credit'
+                                ? `+${adj.sessions}`
+                                : `-${adj.sessions}`}{' '}
+                              {adj.type}
+                            </span>
+                            <span className="text-[#172721] font-medium">
+                              {adj.reason}
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-[#62756D] shrink-0">
+                            {adj.date} • Bal: {adj.previousBalance} →{' '}
+                            <strong className="text-[#0F766E]">
+                              {adj.newBalance}
+                            </strong>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* Package History Cards */}
                 <div className="space-y-3">
                   {(selectedCustomer.purchasedPackages || []).length === 0 ? (
@@ -866,11 +1119,14 @@ export function CustomersView({
                           <div>
                             <div className="flex items-center justify-between text-xs mb-1">
                               <span className="text-[#62756D]">
-                                Session Credits Used
+                                Sessions Progress ({pkg.totalSessions} total)
                               </span>
                               <span className="font-semibold text-[#172721]">
-                                {pkg.usedSessions} / {pkg.totalSessions} used (
-                                {pkg.totalSessions - pkg.usedSessions} remaining)
+                                {pkg.usedSessions} completed •{' '}
+                                <span className="text-[#0F766E]">
+                                  {Math.max(0, pkg.totalSessions - pkg.usedSessions)}{' '}
+                                  remaining
+                                </span>
                               </span>
                             </div>
                             <div className="h-2 rounded-full bg-[#EFF4F1] overflow-hidden">
@@ -920,6 +1176,19 @@ export function CustomersView({
                             <p className="text-xs text-[#344A41] mt-0.5 truncate">
                               Topic: {apt.topic}
                             </p>
+                            {['Upcoming', 'Rescheduled', 'Live Now'].includes(
+                              apt.status
+                            ) && (
+                              <div className="mt-1.5">
+                                <GoogleMeetActions
+                                  appointment={apt}
+                                  label="Google Meet"
+                                  variant="soft"
+                                  compact
+                                  onCopied={(msg) => onNotify?.(msg)}
+                                />
+                              </div>
+                            )}
                           </div>
                         </div>
                         <div className="text-right shrink-0">
@@ -1064,6 +1333,28 @@ export function CustomersView({
         therapists={therapists}
         onSave={handleSaveCustomer}
       />
+
+      {/* Credit / Debit Session Balance Modal */}
+      {(() => {
+        const targetCustomer =
+          customers.find((c) => c.id === creditModalState.customerId) || null;
+        const targetSummary = targetCustomer
+          ? getCustomerSessionSummary(targetCustomer, appointments)
+          : null;
+        return (
+          <SessionCreditDebitModal
+            key={`${creditModalState.customerId || 'none'}-${creditModalState.initialType}-${creditModalState.open}`}
+            open={creditModalState.open}
+            onClose={() =>
+              setCreditModalState((prev) => ({ ...prev, open: false }))
+            }
+            customer={targetCustomer}
+            currentRemaining={targetSummary?.remainingCredits ?? 0}
+            initialType={creditModalState.initialType}
+            onSubmit={onAdjustCustomerCredits}
+          />
+        );
+      })()}
     </div>
   );
 }

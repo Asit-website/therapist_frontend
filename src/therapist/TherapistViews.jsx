@@ -29,7 +29,6 @@ import {
   Upload,
   UserCheck,
   Users,
-  Video,
   XCircle,
 } from 'lucide-react';
 import {
@@ -46,6 +45,8 @@ import {
   getTherapistSlotsForDate,
   parseTimeToMinutes,
 } from '../utils/schedule';
+import { getAppointmentMeetLink } from '../utils/meet';
+import { GoogleMeetActions } from '../components/common/GoogleMeetLink';
 
 const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -104,6 +105,7 @@ export function TherapistDashboard({
   onNavigate,
   onOpenClientHistory,
   onJoinConsultation,
+  onNotify,
   onUpdateAvailabilityStatus,
   onUpdateAppointmentStatus,
 }) {
@@ -337,25 +339,34 @@ export function TherapistDashboard({
                       {apt.date} at <strong className="text-[#162A28]">{apt.time}</strong> •{' '}
                       {apt.topic}
                     </p>
+                    <p className="text-[11px] font-mono text-[#0F766E] mt-0.5 truncate">
+                      {getAppointmentMeetLink(apt)}
+                    </p>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {(apt.status === 'Upcoming' ||
                       apt.status === 'Rescheduled') && (
-                      <button
-                        onClick={() => onJoinConsultation?.(apt)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer"
-                      >
-                        <Video className="w-3.5 h-3.5" /> Start Call
-                      </button>
+                      <GoogleMeetActions
+                        appointment={apt}
+                        label="Start Google Meet"
+                        variant="primary"
+                        compact
+                        showUrl={false}
+                        onLaunch={(a) => onJoinConsultation?.(a)}
+                        onCopied={(msg) => onNotify?.(msg)}
+                      />
                     )}
                     {apt.status === 'Live Now' && (
                       <>
-                        <button
-                          onClick={() => onJoinConsultation?.(apt)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer"
-                        >
-                          <Video className="w-3.5 h-3.5" /> Join Room
-                        </button>
+                        <GoogleMeetActions
+                          appointment={apt}
+                          label="Join Google Meet"
+                          variant="primary"
+                          compact
+                          showUrl={false}
+                          onLaunch={(a) => onJoinConsultation?.(a)}
+                          onCopied={(msg) => onNotify?.(msg)}
+                        />
                         <button
                           onClick={() =>
                             onUpdateAppointmentStatus(apt.id, 'Completed')
@@ -1585,10 +1596,16 @@ export function TherapistAppointments({
                         <span className="block text-[11px] text-[#0F766E] font-medium">
                           {apt.time}
                         </span>
+                        {['Upcoming', 'Rescheduled', 'Live Now'].includes(
+                          apt.status
+                        ) && (
+                          <span className="block text-[10px] font-mono text-[#0F766E] mt-0.5 truncate max-w-[200px]">
+                            GMeet: {getAppointmentMeetLink(apt).replace('https://', '')}
+                          </span>
+                        )}
                         {apt.startedAt && (
                           <span className="block text-[10px] text-[#4B6360] mt-0.5">
-                            {apt.roomId || `SC-ROOM-${apt.id}`} • Start:{' '}
-                            {apt.startedAt}
+                            Meet Start: {apt.startedAt}
                             {apt.endedAt ? ` • End: ${apt.endedAt}` : ''}
                             {apt.actualDurationMins
                               ? ` (${apt.actualDurationMins}m)`
@@ -1679,13 +1696,15 @@ export function TherapistAppointments({
                           {(apt.status === 'Upcoming' ||
                             apt.status === 'Rescheduled') && (
                             <>
-                              <button
-                                type="button"
-                                onClick={() => onJoinConsultation?.(apt)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-[11px] font-semibold cursor-pointer"
-                              >
-                                <Video className="w-3 h-3" /> Initiate Call
-                              </button>
+                              <GoogleMeetActions
+                                appointment={apt}
+                                label="Start GMeet"
+                                variant="primary"
+                                compact
+                                showUrl={false}
+                                onLaunch={(a) => onJoinConsultation?.(a)}
+                                onCopied={(msg) => onNotify?.(msg)}
+                              />
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1709,13 +1728,15 @@ export function TherapistAppointments({
 
                           {apt.status === 'Live Now' && (
                             <>
-                              <button
-                                type="button"
-                                onClick={() => onJoinConsultation?.(apt)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-[11px] font-semibold cursor-pointer"
-                              >
-                                <Video className="w-3 h-3" /> Join Call
-                              </button>
+                              <GoogleMeetActions
+                                appointment={apt}
+                                label="Join GMeet"
+                                variant="primary"
+                                compact
+                                showUrl={false}
+                                onLaunch={(a) => onJoinConsultation?.(a)}
+                                onCopied={(msg) => onNotify?.(msg)}
+                              />
                               <button
                                 type="button"
                                 onClick={() =>

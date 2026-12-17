@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   PanelLeftClose,
   PanelLeftOpen,
+  UserCog,
   X,
 } from 'lucide-react';
 import { BrandLogo } from '../common/UI';
@@ -43,6 +44,7 @@ export function Sidebar({
           dotColor: 'bg-amber-500',
         },
         { id: 'customers', label: 'Customers', icon: Users },
+        { id: 'crm-staff', label: 'CRM Staff', icon: UserCog },
       ],
     },
     {
